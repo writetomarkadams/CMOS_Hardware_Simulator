@@ -1401,7 +1401,7 @@ final class Workbench {
 
     private func rebuildNets(removedWires: [WorkbenchWire] = []) {
         servicedTime = max(servicedTime, clockTime)
-        engine = SimulationEngine()
+        engine = SimulationEngine(preservingClockSamplesFrom: engine)
         engine.automaticallyPowerChips = powerMode == .automatic
         var registered: Set<ObjectIdentifier> = []
         for part in parts where registered.insert(ObjectIdentifier(part.component)).inserted {

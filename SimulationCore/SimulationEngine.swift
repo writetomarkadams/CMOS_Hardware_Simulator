@@ -79,13 +79,22 @@ final class SimulationEngine {
     }
 
     private var switches: [any SwitchedConnectivity] = []
+    private let clockDistribution: ClockSampleDistribution
+    private var clockLinks: [NetLink] = []
 
+    init(preservingClockSamplesFrom previous: SimulationEngine? = nil) {
+        clockDistribution = ClockSampleDistribution(preserving: previous?.clockDistribution)
+        inheritedUnpoweredChips = previous?.unpoweredChips ?? []
+    }
 
     private(set) var components: [any LogicComponent] = []
     private(set) var nets: [Net] = []
     var automaticallyPowerChips = false
     var onEvaluationPass: (() -> Void)?
     private var unpoweredChips: Set<ObjectIdentifier> = []
+    // Carry the shadow power epoch across rebuilds without changing legacy
+    // powerDidFail delivery on the replacement engine.
+    private var inheritedUnpoweredChips: Set<ObjectIdentifier>
     private var drivenPins: [Pin] = []
     private var previousStates: [LogicState] = []
 
@@ -94,6 +103,7 @@ final class SimulationEngine {
 
     func addComponent(_ component: any LogicComponent) {
         components.append(component)
+        clockDistribution.invalidateTopology()
         if let device = component as? any SwitchedConnectivity {
             switches.append(device)
         }
@@ -105,6 +115,8 @@ final class SimulationEngine {
 
     func addNet(_ net: Net) {
         nets.append(net)
+        net.clockDistribution = clockDistribution
+        clockDistribution.invalidateTopology()
     }
 
     // Evaluate until all logic states become stable.
@@ -157,15 +169,26 @@ final class SimulationEngine {
                 components: components, nets: nets, excludedTerminals: mechanicalTerminals
             )
             timing.prepareInputs()
+            if clockDistribution.needsTopology || clockLinks != links {
+                bindClockIslands(electricalNets, links: links)
+                clockLinks = links
+            }
+            clockDistribution.capture()
             onEvaluationPass?()
             for component in components where !modeled.contains(ObjectIdentifier(component)) {
+                let id = ObjectIdentifier(component)
+                let wasAlreadyUnpowered = !inheritedUnpoweredChips.isEmpty && inheritedUnpoweredChips.remove(id) != nil
                 if let chip = component as? any PoweredChip, !automaticallyPowerChips, chip.powerState != .powered {
-                    if unpoweredChips.insert(ObjectIdentifier(chip)).inserted {
+                    if unpoweredChips.insert(id).inserted {
+                        if !wasAlreadyUnpowered {
+                            for pin in chip.pins.values where pin.tracksClockProvenance {
+                                pin.invalidateClockSamplePowerEpoch()
+                            }
+                        }
                         chip.powerDidFail()
                     }
                     if !(chip is any SwitchedConnectivity) { chip.disableOutputs() }
                 } else {
-                    let id = ObjectIdentifier(component)
                     unpoweredChips.remove(id)
                     if let upper = component as? Transistor, let lower = lowerTransistorByUpper[id] {
                         let emitter = lower.pin(.emitter)
@@ -183,7 +206,7 @@ final class SimulationEngine {
                 changed = true
                 break
             }
-            if !changed { return true }
+            if !changed && !clockDistribution.hasPendingPublication { return true }
 
             resolve(electricalNets, links: links)
         }
@@ -222,6 +245,32 @@ final class SimulationEngine {
             return
         }
 
+        forEachNetIsland(nets, links: links) { island in
+            if island.count == 1 {
+                island[0].resolve()
+            } else {
+                Net.resolve(together: island)
+            }
+        }
+    }
+
+    private func bindClockIslands(_ nets: [Net], links: [NetLink]) {
+        var groups: [[Pin]] = []
+        if links.isEmpty {
+            groups = nets.map(\.pins)
+        } else {
+            forEachNetIsland(nets, links: links) { groups.append($0.flatMap(\.pins)) }
+        }
+        let connected = Set(groups.flatMap { $0.map(ObjectIdentifier.init) })
+        for component in components {
+            for pin in component.pins.values where pin.tracksClockProvenance && !connected.contains(ObjectIdentifier(pin)) {
+                groups.append([pin])
+            }
+        }
+        clockDistribution.bind(groups)
+    }
+
+    private func forEachNetIsland(_ nets: [Net], links: [NetLink], visit: ([Net]) -> Void) {
         var neighbors: [Int: [Int]] = [:]
         for link in links where link.first != link.second {
             neighbors[link.first, default: []].append(link.second)
@@ -231,7 +280,7 @@ final class SimulationEngine {
         var visited: Set<Int> = []
         for index in nets.indices where visited.insert(index).inserted {
             guard neighbors[index] != nil else {
-                nets[index].resolve()
+                visit([nets[index]])
                 continue
             }
             var island = [nets[index]]
@@ -242,7 +291,7 @@ final class SimulationEngine {
                     pending.append(neighbor)
                 }
             }
-            Net.resolve(together: island)
+            visit(island)
         }
     }
 }

@@ -67,6 +67,62 @@ struct CorrelatedClockHistory<State: Hashable> {
 
     private var candidates: Candidates
     private var lastSample: ResolvedClockSample?
+    private(set) var sharedReceipt = SharedClockReceiptStatus.absent
+
+    func forEachClockCandidate(_ visit: (State, Bool?) -> Void) {
+        func one(_ entry: Candidate) {
+            visit(entry.state, entry.level.map { $0 == .high })
+        }
+        switch candidates {
+        case .empty: break
+        case .single(let entry): one(entry)
+        case .multiple(let values): values.forEach(one)
+        }
+    }
+
+    var clockCandidates: (unseeded: Set<State>, low: Set<State>, high: Set<State>) {
+        var result: (Set<State>, Set<State>, Set<State>) = ([], [], [])
+        forEachClockCandidate { state, bit in
+            switch bit {
+            case nil: result.0.insert(state)
+            case false?: result.1.insert(state)
+            case true?: result.2.insert(state)
+            }
+        }
+        return result
+    }
+
+    private mutating func obsoleteSharedReceipt() {
+        if case .consumed = sharedReceipt { sharedReceipt = .obsolete }
+    }
+
+    /// Explicit shared delivery. Legacy ordinals remain a private sequence;
+    /// a legacy clock history must have been invalidated before seeding
+    /// shared consumption unless the caller already has a receipt.
+    @discardableResult
+    mutating func consumeShared<Successors: Sequence>(
+        _ sample: SharedClockSample,
+        in context: SharedClockConsumptionContext,
+        applying transition: (State, ClockSampleTransition) -> Successors
+    ) -> Bool where Successors.Element == State {
+        guard sample.id.stream == context.stream else { return false }
+        if case .consumed(let prior) = sharedReceipt {
+            guard prior.context.powerEpoch == context.powerEpoch,
+                  prior.context.attachmentEpoch <= context.attachmentEpoch else { return false }
+            if prior.sample.stream == context.stream {
+                guard sample.id.ordinal > prior.sample.ordinal else { return false }
+            } else {
+                guard prior.context.attachmentEpoch < context.attachmentEpoch else { return false }
+            }
+        } else {
+            guard !clockCandidates.unseeded.isEmpty else { return false }
+        }
+        let ordinal = (lastSample?.id.ordinal ?? 0) + 1
+        let local = ResolvedClockSample(id: ClockSampleID(ordinal: ordinal), level: sample.level)
+        guard consume(local, applying: transition) else { return false }
+        sharedReceipt = .consumed(.init(sample: sample.id, context: context, localOrdinal: ordinal))
+        return true
+    }
 
     init(initialState: State) {
         candidates = .single(Candidate(state: initialState, level: nil))
@@ -128,10 +184,12 @@ struct CorrelatedClockHistory<State: Hashable> {
     /// replacement state. Retain the sample watermark so a repeated settle
     /// of the old event cannot initialize the restored history.
     mutating func invalidateClock(resetTo state: State) {
+        obsoleteSharedReceipt()
         candidates = .single(Candidate(state: state, level: nil))
     }
 
     mutating func invalidateClock<States: Sequence>(resetTo states: States) where States.Element == State {
+        obsoleteSharedReceipt()
         candidates = .empty
         for state in states {
             candidates.insert(Candidate(state: state, level: nil))
@@ -181,6 +239,7 @@ struct CorrelatedClockHistory<State: Hashable> {
         if case .empty = next { preconditionFailure("At least one clock history must remain feasible") }
         candidates = next
         lastSample = sample
+        obsoleteSharedReceipt()
         return true
     }
 }

@@ -2185,3 +2185,928 @@ Native result bundles, raw benchmark trials, identity lists, build
 logs and source checks are in the 28 November Codex workspace under
 `referenced-chatgpt-conversation-this-is-an-19/work`.
 Phase 5B.5d ends here.
+
+## Phase 5C.2 shared clock sample distribution on 29 November 2026
+
+Started from clean `main` at `5fd69b1719666dccc23481d37a30d60ca49ee589`.
+The local upstream and live GitHub branch matched. The arm64 Debug
+checkpoint export reproduced 293 tests, 52 suites and 562 executions
+with zero failures or skips on macOS 27.2.1 and Xcode 27.2 (27B52).
+
+### Implementation
+
+The engine captures an immutable clock sample at the settled electrical
+boundary of each evaluation pass, after switch-link stabilization and
+any discrete DC overrides. Each participating pin reads the latest
+sample from its resolved island stream. The identity comprises a
+runtime stream UUID and a strictly increasing ordinal. Samples
+include the resolved symbol and the legacy winning-driver observations
+for X, or potential-driver observations for Z. Distinct islands have
+independent identities, including unwired inputs and nets with equal
+names and symbols. A standalone input adapter supports direct pin
+fixtures.
+
+An unchanged set of live pin objects carries its stream across an
+equivalent Workbench rebuild. A switch merge, split or changed pin
+membership creates a fresh stream and retires the displaced streams.
+Captures occur synchronously, so a provisional resolution or an old
+stream value cannot be delivered by the engine. Per-pin power epochs
+record receiver invalidation separately from the island sample.
+Restoration reuses the island's current observation without creating
+a clock event for its other receivers. Existing power and receiver
+logic still governs seeding, control changes and edge detection.
+
+A relevant same-symbol X/Z publication can keep resolution running
+even when drive symbols are stable. Ordinary drive calls, publications
+masked by a stronger tier and definite repeats do not create samples.
+Each accepted publication is bounded by the existing settle iteration
+limit. Multiple writes before resolution expose the final observation.
+The distribution retains one current sample per island and performs
+no joint-state enumeration. Phase 5C.2 provides publication-boundary
+metadata only. Binary-choice sharing, derived branch payloads and
+branch-conditioned carry remain for subsequent phases.
+
+### Verification
+
+The full native arm64 Debug suite passed 300 tests across 53 suites and
+573 executions, with zero failures or skips. All 293 baseline test
+identities, 52 suite identities and 373 parameterized argument
+identities were preserved. Seven new tests provided 11 additional
+executions. They compared the two observation streams at each
+evaluation boundary and checked fan-out, independent nets, strong
+contention, weak takeover and masking, same-symbol X/Z publications,
+repeated settling, switch merge/split, equivalent Workbench rebuild,
+actual rewire and legacy edge behavior, all four clock levels at
+power restoration, unwired/direct input, late attachment and discrete
+DC override. A test-only derived source published two metadata-only
+events without advancing simulated time. Both registration orders
+delivered each event once to both receivers. The original CD4060
+component source and synchronous carry implementations are unchanged.
+
+The standard Release application built with normal project settings.
+Its universal executable includes arm64 and x86_64. Xcode emitted
+the existing App Intents metadata warning.
+
+### Native Release performance
+
+The Phase 5B.5d harness ran separately with Release testability
+enabled, one warmup and five measured trials per workload in each
+order. The wired fixture reached exactly one simulated second at
+32,768 Hz, with identical asserted final divider and flip-flop
+outputs. Medians in milliseconds compare checkpoint to Phase 5C.2.
+
+| Workload | Checkpoint first | Phase 5C.2 first |
+| --- | --- | --- |
+| Isolated definite | 37.16 → 36.72 (−1.2%) | 36.81 → 36.77 (−0.1%) |
+| Partial reset | 51.06 → 50.26 (−1.6%) | 51.15 → 51.29 (+0.3%) |
+| Partial clock | 42.56 → 42.27 (−0.7%) | 42.25 → 41.86 (−0.9%) |
+| Unknown | 37.27 → 37.48 (+0.6%) | 37.09 → 36.91 (−0.5%) |
+| Wired | 281.75 → 281.18 (−0.2%) | 274.37 → 275.23 (+0.3%) |
+
+The wired differences changed sign with run order. These workloads
+showed no repeatable Release slowdown. Runtime work includes one
+observation comparison per captured island per evaluation pass,
+topology rebinding on membership changes and an extra resolution
+when an effective metadata-only publication requires it. Whole-app
+memory, Debug microbenchmarks and larger fan-out performance were
+outside this measurement.
+
+The native result bundles, test identity comparison and raw benchmark
+trials are retained under `work/phase5c2` in the 29 November Codex
+workspace `referenced-chatgpt-conversation-this-is-an`. Phase 5C.2
+ends here. No commit or push was made.
+
+## Phase 5C.3a bounded joint-state correlation on 29 November 2026
+
+Started from `main` at `5fd69b1719666dccc23481d37a30d60ca49ee589`
+with the complete uncommitted Phase 5C.2 implementation. A snapshot of
+the canonical tracked and unignored files reproduced 300 tests in
+53 suites and 573 native arm64 executions with zero failures or skips
+on macOS 27.2.1 and Xcode 27.2 (27B52).
+
+### Foundation
+
+`BoundedClockRelations` accepts the immutable Phase 5C.2 shared
+samples. For each dependency group it stores joint rows of encoded
+receiver states and realized binary stream levels. A fresh X or Z
+branches once per stream and the receivers in that group share its
+choice. Unrelated streams in a group supply independent choices, and
+distinct groups advance independently. Startup and restoration seed
+the previous level without an edge. A control-only update transforms
+state without clock replay. Receiver watermarks incorporate attachment
+and power epochs, with an optional ordinal fence for a new binding to
+a live stream. An invalidation can preserve state or supply an
+independent replacement range, including an entire device domain.
+
+Stable group and receiver keys order admission and candidate traversal.
+Exact rows merge by full state and level equality. The group
+preflights the candidate product, including independent state
+replacements, and checks row and fragment admission before retaining
+each new row. Default limits are 16 receivers, 64 exact rows and
+256 candidate rows per group boundary, 64 normalized interval
+fragments per receiver projection across its level buckets, and
+4,096 retained exact rows and 16,384 explicitly stored state fragments
+across the coordinator. Each exact row charges one fragment per
+receiver. Empty sets and full finite domains have an implicit form.
+
+An overflow projects all predecessor rows, then applies a sound
+coarse transition to each receiver lane conditioned on its stream's
+level. An overflowing interval union takes a hull or a full domain.
+Coarse maps use a caller-supplied interval cover, or the full domain
+when an ambiguous input has no map. Projected lanes use a linear
+pass over configured receivers and their bounded intervals. This
+work is separate from the exact candidate budget. Diagnostics record
+widening reasons, reserved and evaluated candidate peaks, retained
+rows and stored fragment peaks. Recovery requires a unanimous state
+for every lane and room for the independent current stream choices.
+
+The coordinator is opt-in with a fixed set of receiver definitions.
+Callers provide stable keys, complete dependency groups, state domains
+and transition maps. The foundation covers exogenous clock samples,
+deterministic receiver rules and independent invalidation ranges.
+Dynamic group composition, arbitrary branch-dependent controls,
+derived dependency payloads and synchronous carry integration remain
+future work. Production receivers and carry still run through their
+Phase 5C.2 paths. The optimized CD4060, Workbench UI and archive code
+were byte-identical to the Phase 5C.2 snapshot.
+
+### Verification
+
+The direct binary oracle compared full state and stream-level tuples
+after each boundary for 320 exhaustive traces, with alternate
+registration orders. A separate fixed-seed 512-boundary trace checked
+exact equality or containment of every oracle world after widening.
+Directed tests exercised LOW–X/Z–LOW and LOW–X/Z–HIGH, shared and
+independent streams, mixed rising and falling edges, repeated and
+stale delivery, control-only updates, power loss and restoration,
+attachment fences, deduplication and deterministic recovery.
+
+Resource tests reached 16 exact receivers, 64 group rows,
+256 actually evaluated candidates in one group boundary,
+64 normalized lane fragments, 4,096 coordinator rows and
+16,384 stored state fragments. They exercised below-limit operation
+and above-limit fallback, including preflight rejection of a
+512-candidate product and storage pressure under reversed
+registration. Widened projections contained the known feasible
+states and preserved the current clock-bit conditioning.
+
+The final native Debug run passed 310 tests in 54 suites and
+586 executions, with zero failures or skips. The result tree
+preserved all 300 baseline test identities, 53 suite identities,
+and 379 parameterized argument identities. Ten new tests added
+13 executions. The standard Release application built with
+normal project settings, producing a universal executable with
+arm64 and x86_64 slices.
+
+### Foundation cost
+
+A disposable, optimized native arm64 harness exercised 65,536
+sample boundaries per trial, with one warmup and five timed trials.
+These figures measure an opted-in foundation group, including sample
+and boundary construction, updates, and accounting.
+
+| Synthetic group | Median elapsed | Peak exact rows | Peak evaluated candidates | Peak stored fragments |
+| --- | ---: | ---: | ---: | ---: |
+| One receiver, definite clock | 107.79 ms | 1 | 1 | 1 |
+| Eight receivers, shared definite clock | 291.76 ms | 1 | 1 | 8 |
+| Eight receivers, shared sustained uncertainty | 353.97 ms | 64 | 65 | 512 |
+
+The production definite path bypasses this coordinator. The synthetic
+timings do not measure Workbench or chip-model overhead. Native
+result bundles, the identity comparison and raw benchmark data are
+in `work/phase5c3a` in the 29 November Codex workspace
+`referenced-chatgpt-conversation-this-is-an`. Phase 5C.3a ends here.
+All changes are local and uncommitted.
+
+## Phase 5C.3b architecture stop on 29 November 2026
+
+The checkout remains at `5fd69b1719666dccc23481d37a30d60ca49ee589`
+with the local Phase 5C.2 and 5C.3a implementation. A snapshot
+reproduced 310 tests, 54 suites and 586 native arm64 executions with
+zero failures or skips. The result tree matched the Phase 5C.3a
+tests, suites and parameterized argument identities. The standard
+Release build of the unchanged application passed and produced a
+universal executable with arm64 and x86_64 slices.
+
+Integration stopped at the foundation's transition contract.
+`ClockRelationRule.step` receives only one receiver's state and clock
+transition. Experiment C requires the tens receiver to take different
+actions from the same local inputs. After the first LOW–X–LOW
+excursion from 08, its state is 0 and the prior clock is LOW in
+both predecessor rows. On a possible rise in the second excursion,
+the tens receiver must hold in the 08 row and advance in the 09 row.
+That distinction requires branch-conditioned carry from the frozen
+predecessor tuple.
+
+A disposable native arm64 harness exercised the existing
+`BoundedClockRelations` transition contract without widening and
+compared it to independent enumeration of the binary choices.
+
+| Carry input given to the tens rule | Combined counts |
+| --- | --- |
+| Uniform HIGH (inhibit) | 00, 08, 09 |
+| Uniform LOW (enable) | 08, 09, 10, 19 |
+| Branch-conditioned oracle | 08, 09, 10 |
+
+Publishing carry from a partially updated row would make the result
+depend on receiver iteration order. A foundation revision needs a
+bounded transition at the whole-row boundary, with read-only
+predecessor state and separately produced successor rows. Group
+lifecycle also needs an import or repartition contract for complete
+live histories. The current coordinator registers fixed groups from
+single initial values, while the existing per-counter histories
+retain clock-conditioned state sets.
+
+Production integration, post-migration acceptance experiments and
+matched performance measurements remain pending. The disposable
+harness and native baseline artifacts are in `work/phase5c3b` in the
+29 November Codex workspace `referenced-chatgpt-conversation-this-is-an`.
+
+## Phase 5C.3b.1 atomic whole-row transitions on 29 November 2026
+
+The local Phase 5C.2 and 5C.3a baseline at `5fd69b1` reproduced
+310 tests in 54 suites and 586 native arm64 executions, with zero
+failures or skips. The original Phase 5C.3b harness again produced
+00, 08, 09 with uniform inhibit and 08, 09, 10, 19 with uniform
+enable. The independent branch-conditioned result was 08, 09, 10.
+
+An optional whole-row rule claims selected receiver lanes for one
+boundary. It reads the immutable predecessor, effective inputs after
+attachment replacements, realized current stream bits, and each
+receiver's transition. The rule constructs a complete patch for its
+owned lanes, and the coordinator combines it with locally evaluated
+lanes before admitting any successor. Indexed alternatives allow
+bounded nondeterminism without materializing an unbounded result
+list. Exact deduplication compares complete receiver and level tuples.
+The declared alternative bound participates in candidate preflight
+alongside clock choices and independent replacement states. All six
+Phase 5C.3a resource limits remain in force.
+
+A rejected exact expansion projects every predecessor and applies
+the owned lanes' sound interval covers or their full domains. That
+fallback retains clock-level conditioning and uses the existing
+fragment admission checks. Whole-row boundaries leave a widened
+group in its coarse form. Recovery can still use the existing
+convergence checks on receiver-local boundaries. Group lifecycle and
+live-history transfer remain outside this phase.
+
+Synthetic BCD and binary cascades compute active-LOW carry through
+the frozen predecessor tuple. A separate projection of the committed
+states represents post-edge carry. The X and Z traces from 08 both
+produce exactly 08, 09, and 10. The binary oracle also checked 2-,
+3-, and 6-stage up/down cascades, shared and independent clocks,
+reversed registration and evaluation order, repeated and stale
+deliveries, and asynchronous state changes. Branch tests exercised
+63, 64 and 65 distinct rows and 254, 256 and 258 candidate attempts.
+The over-budget candidate case entered the coarse path before any
+rule call. A sustained widening trace retained every oracle state.
+
+Production CD4510 and CD4516 still use their existing counter and
+carry paths. Evidence is retained in `work/phase5c3b1` in the
+29 November Codex workspace `referenced-chatgpt-conversation-this-is-an`.
+
+The final native Debug regression passed 316 tests in 55 suites
+and 593 executions, with zero failures or skips. All 310 baseline
+test identities and parameterized arguments were preserved. The
+standard Release build passed and includes arm64 and x86_64.
+
+## Phase 5C.3b.1a performance verification on 29 November 2026
+
+The local Phase 5C.3b.1 checkpoint at `5fd69b1` reproduced 316 tests,
+55 suites and 593 native arm64 Debug executions with zero failures or
+skips. All identities matched the previous Phase 5C.3b.1 run. The
+benchmarks compared isolated Phase 5C.3a and Phase 5C.3b.1 snapshots on
+macOS 27.2.1, Xcode 27.2 and Apple Swift 6.4.2. Builds were matched by
+configuration. Standalone Debug used `-Onone -g` and Release used
+`-O`. Runs were serialized in both orders, with one warm-up and five
+measured trials per workload. Each foundation trial timed 65,536
+prebuilt sample boundaries. Setup and correctness checks were
+outside the monotonic elapsed time.
+
+| Workload | Debug median change, first / reverse | Release median change, first / reverse |
+| --- | --- | --- |
+| Local one receiver, definite | +3.1% / +4.8% | +0.1% / +2.2% |
+| Local eight receivers, definite | +1.3% / +2.7% | +2.2% / +0.05% |
+| Local eight receivers, uncertain | −0.01% / −0.4% | +0.5% / +2.5% |
+| Production CD4060 definite | +0.4% / −0.4% | −0.1% / −1.9% |
+| Production wired 32,768 Hz | −0.6% / +1.9% | +1.5% / −1.5% |
+
+The production definite and wired gate passed in both configurations.
+The one-receiver Debug local cost repeated across orders. The local
+exact-transition source now performs optional row dispatch and shared
+successor admission. The benchmark does not isolate those costs
+instruction by instruction. The unchanged CD4060 unknown fixture
+measured −8.5% and −2.8% in Release. The prior implementation's
+first-order trials had a wider range, and the measured difference
+varied with order. All five production cases passed their state
+checks, including exact serviced time and final divider and
+flip-flop outputs in the wired case.
+
+Exact whole-row results covered two, three and six BCD and binary
+stages, alternating up and down blocks with definite clocks or mixed
+X and Z. The six-stage uncertain Release medians ranged from 1,255.01
+to 1,263.99 ms per 65,536 boundaries. These exact workloads reached
+16 rows and 96 stored fragments with six receivers. The sustained
+widened two-stage BCD workload took 127.07 and 127.69 ms in Release,
+with 64 peak rows, 65 peak evaluated candidates, 128 stored fragments
+and one row-limit widening per trial. Its widened lanes contained
+the packed-number oracle's feasible states.
+
+The pressure-and-recovery workload reached 64 rows and 256 evaluated
+candidate attempts in both orders, with 1,024 row-cap widenings and
+1,024 candidate-cap preflight rejections per trial. The fixture
+checked containment after each kind of overflow and recovered
+through receiver-local reset. Release pressure medians were 160.82
+and 162.54 ms per 65,536 boundaries. Separate timing grouped the
+pressure transitions by category for attribution within the trace.
+Whole-row timings establish a synthetic baseline. The production
+models continue to bypass the coordinator.
+
+Raw results, min/median/max timings and rates, diagnostic counts,
+regression evidence, source and harness checksums, and scripts are
+retained under `work/phase5c3b1a` in the 29 November Codex workspace
+`referenced-chatgpt-conversation-this-is-an`. The checkout retains
+all previous local changes. This status entry is the only repository
+change in Phase 5C.3b.1a.
+
+## Phase 5C.3b.2 lifecycle architecture stop on 29 November 2026
+
+The approved Phase 5C.1 audit distinguishes an actual rewire of a live
+receiver from late attachment or power restoration. A live rewire
+preserves the old-to-new observation where it can advance the
+receiver. The Phase 5C.2 Workbench regression already requires a
+LOW-to-Z-to-HIGH wiring edit to advance a CD4510 once. An equivalent
+rebuild preserves the sample identity.
+
+The current foundation associates a binary previous level with the
+receiver's current stream and stores a separate seeded flag. A
+binding change clears that flag and previous-level lookup requires
+the same binding. A topology-only boundary can also retire the old
+stream's sample and remove its level from the row. This makes the
+first observation on the destination stream a seed, even for a
+live receiver with valid predecessor history.
+
+A disposable native arm64 fixture rebound two rising-edge receivers
+to one new HIGH stream. Both started at count zero. The second had
+already sampled HIGH, and the first had sampled LOW, X or Z after an
+initial LOW. The topology transaction and first observation were
+separate boundaries. The binary oracle used each receiver's old
+realization and the new shared HIGH. No widening occurred.
+
+| First receiver's old clock | Oracle count pairs after HIGH | Foundation count pairs |
+| --- | --- | --- |
+| LOW | (1,0) | (0,0) |
+| X | (1,0) | (0,0), (1,0) |
+| Z | (1,0) | (0,0), (1,0) |
+
+The definite case loses the required feasible result. In the
+uncertain cases every exact predecessor leads to count one, but the
+foundation leaves a spurious count-zero branch. Repeating the new
+sample and delivering a stale sample from the retired island left
+the faulty result unchanged.
+
+Lifecycle implementation stopped at this representation boundary.
+The handoff needs each live receiver's prior validity and correlated
+binary level to survive the topology transaction, independently of
+the destination stream's delivery watermark. Those facts can then
+be consumed against the first shared observation. Late attachment
+and power restoration still seed. The same distinction must carry
+through widened projections before live-history import, split/rejoin
+lineage, and lifecycle resource accounting can be verified.
+
+Witness source, output and build evidence are retained under
+`work/phase5c3b2` in the 29 November Codex workspace
+`referenced-chatgpt-conversation-this-is-an`. Phase 5C.3b.1a
+performance evidence remains in its original directory. Lifecycle
+acceptance and matched lifecycle measurements remain pending.
+
+The checkpoint remained at 5fd69b1719666dccc23481d37a30d60ca49ee589.
+Native arm64 Debug reproduced 316 tests, 55 suites and 593
+executions with zero failures or skips. All prior identities and
+arguments matched. The standard Release build of the preserved
+baseline passed and includes arm64 and x86_64. This status entry
+is the sole repository change.
+
+## Phase 5C.3b.2a receiver clock-history continuity on 29 November 2026
+
+Started from the local checkpoint
+`5fd69b1719666dccc23481d37a30d60ca49ee589` and reproduced 316 tests,
+55 suites and 593 native arm64 Debug executions, with zero failures
+or skips. The retained Phase 5C.3b.2 witness reproduced the incorrect
+count pairs. The corrected native witness returned only (1,0) for a
+LOW, X or Z predecessor followed by the joined HIGH stream.
+
+The foundation now distinguishes invalid history, a receiver following
+its current stream, and a live handoff awaiting destination delivery.
+During a handoff, exact rows store the prior binary bit alongside
+the correlated receiver count. Widened lanes keep the prior-bit
+conditioned intervals. The stream registry retains current identities
+and watermarks separately. A topology-only boundary preserves the
+pending predecessor without advancing a receiver. Repeated rewires
+preserve it until eligible delivery. A new attachment, explicit
+invalidation, state replacement or power transition discards the
+obsolete clock history. An equivalent rebuild preserves a consumed
+sample and any pending ordinal fence.
+
+An observation already established on the destination can be
+delivered to a newly bound receiver without replay for following
+peers. A fresh uncertain destination supplies one shared choice.
+A retired stream is removed when its final receiver leaves, and
+its observations are ignored while unbound. Stream identity reuse
+remains governed by the Phase 5C.2 producer contract. Whole-row
+rules still evaluate a frozen predecessor. Receiver-level continuity
+works within the existing fixed group model. Group repartition and
+general live-history import remain future work.
+
+Five new tests checked 26 additional executions. The binary oracle
+covered all 16 pairs of four-state observations for rising and
+falling rules, repeat and stale delivery, multiple topology
+boundaries, established and fresh destinations, independent
+predecessors, reversal of registration order, explicit invalidation
+and power restoration. The limit fixture retained 64 exact prior
+rows, then verified both clock-conditioned ranges after widening
+and across rebinding. The branch-conditioned BCD trace from 08
+retained only 08, 09 and 10 for X and Z with a live rewire.
+
+The full arm64 Debug suite passed 321 tests, 56 suites and 619
+executions with zero failures or skips. All 316 baseline test
+identities and all parameterized arguments matched. The normal
+Release app build passed with arm64 and x86_64 slices. Production
+counter, engine, scheduler, UI and archive sources, including
+CD4060, are byte-identical to the starting snapshot.
+
+### Performance and storage
+
+Matched native Debug and Release runs timed 65,536 prebuilt
+boundaries per trial, one warm-up and five measured trials per order.
+They covered one and eight local receivers, two-, three- and
+six-stage atomic cascades, and sustained widening. The eight-receiver
+uncertain Debug case took +0.99% and +3.70% versus baseline. Release
+receiver-local medians ranged from −2.64% to +3.48% across orders.
+The direction and magnitude of several differences changed with
+run order. The Release live-rebind fixture took 79.18 and 79.05 ms
+per 65,536 boundaries, including 32,768 new streams. Its final count
+was 16,384 and only the current stream and no pending entries
+remained. Benchmark resource high-water marks and widening reasons
+matched the baseline on equivalent fixtures.
+
+Exact row stride increased from 16 to 24 bytes, and widened lane
+stride remained 24 bytes. Ordinary exact rows hold a nil optional
+map. Pending maps have one entry per affected receiver represented
+by the already charged exact state fragments. They are bounded at
+1,024 entries per exact group and 16,384 coordinator-wide, and are
+released on delivery or invalidation. A disposable allocator probe
+measured about 98, 160, 224 and 384 allocated bytes per map at 1, 4, 8
+and 16 entries. Those heap measurements exclude whole-process
+resident memory and transient copy-on-write storage.
+
+Both witnesses, test bundles, source checksums and raw benchmark
+and storage trials are retained under `work/phase5c3b2a` in the
+29 November Codex workspace `referenced-chatgpt-conversation-this-is-an`.
+The Phase 5C.3b.1a performance evidence remains intact.
+
+Two Release workloads exceeded +5% in one main order. A targeted
+rerun with matched compiler flags, both orders and the same trials
+measured +1.37% and +1.64% for the two-stage uncertain cascade, and
++2.49% and +0.61% for the three-stage definite cascade. The large
+single-order differences did not repeat. Follow-up raw logs are in
+`work/phase5c3b2a/followup`.
+
+Phase 5C.3b.2a ends here with uncommitted local changes.
+
+## Phase 5C.3b.2b live-history architecture stop on 29 November 2026
+
+The in-scope receiver-local donor history retains correlated state
+and clock candidates and a receiver-local sample ordinal.
+`SharedClockSampleID` independently identifies the electrical
+stream and its publication ordinal. The receiver-local history
+does not record which shared publication its local ordinal consumed.
+Receiver clock continuity from Phase 5C.3b.2a handles a live handoff
+with known binding information. It cannot recover an absent receipt.
+
+A disposable native arm64 witness used the unchanged
+`CorrelatedClockHistory` transition logic and exposed its private
+snapshot for inspection. Source observations X at ordinals 2 and 4
+had identical symbols and driver provenance, as can occur with an
+ordinary drive away and back between them. Two synthetic donors
+had both seen LOW and one X while reset was asserted. They had
+identical local ordinal 2 and exact pairs (0, LOW) and (0, HIGH)
+when reset was released. One donor's last delivered source sample
+was X at source ordinal 2. The other donor had consumed the
+destination's current X at source ordinal 4.
+
+| Donor | Correct treatment at transfer | Possible counts |
+| --- | --- | --- |
+| Last consumed shared ordinal 2 | Deliver shared ordinal 4 once | 0, 1 |
+| Last consumed shared ordinal 4 | Suppress duplicate delivery | 0 |
+
+The electrical sample, driver provenance, device candidates,
+previous binary levels and local ordinal therefore cannot
+determine which treatment is required. Replaying can fabricate a
+rise, while suppressing can discard a feasible rise. This ambiguity
+occurs below all resource limits. A wider count range cannot verify
+sample continuity. The current joint foundation also derives each
+following receiver's watermark from a single group stream cursor.
+Transfer of distinct consumption frontiers on one stream needs
+receiver-level receipts or a proven common delivery boundary.
+
+Implementation stopped at the transfer contract. A donor with a
+proven last-consumed shared identity can provide the information
+needed for a loss-aware transfer. A receiver-local snapshot without
+that evidence needs an explicit import policy before lifecycle
+work can continue. The continuity correction, historical
+performance evidence and all existing local implementation and
+test files are preserved. Lifecycle implementation, lifecycle
+acceptance experiments and matched lifecycle benchmarks remain
+pending.
+
+The witness, source checksums and native test and build artifacts
+are retained under `work/phase5c3b2b` in the 29 November Codex
+workspace `referenced-chatgpt-conversation-this-is-an`.
+
+The checkpoint remained at 5fd69b1719666dccc23481d37a30d60ca49ee589.
+Native arm64 Debug reproduced 321 tests, 56 suites and 619
+executions with zero failures or skips. Every baseline identity
+and argument matched. The standard Release build passed with
+arm64 and x86_64 slices. This status entry is the sole repository
+change.
+
+## Phase 5C.3b.2b.1 shared sample receipts on 29 November 2026
+
+The local checkpoint at `5fd69b1` reproduced 321 tests, 56 suites
+and 619 native arm64 Debug executions with zero failures or skips.
+The original witness again showed identical local candidates and
+ordinal 2 for donors that consumed different shared publications.
+
+The opt-in receiver-local API records a shared sample ID, attachment
+and power epochs, and its associated local ordinal only after
+consumption succeeds. Plain local observations retain their existing
+ordinal semantics and have no shared receipt. Invalidation or a
+subsequent unproven local observation obsoletes a prior receipt. The
+shared API takes the active stream and epochs from the caller.
+The transfer preflight distinguishes missing or obsolete receipts,
+stale destinations and missing uncertain row correspondence. A
+receipt proves consumption and leaves historical row correspondence
+as a separate prerequisite for a later import.
+
+The joint foundation keeps the group stream cursor for receivers at
+the common frontier. A selective delivery freezes each skipped
+live receiver's previous bit with its state and retains its earlier
+ordinal on the same stream. It does not advance that receiver's
+receipt. Delivery of the current publication to a lagging receiver
+uses the electrical bit already held in each exact row. Widened lanes
+conservatively project the same bit and retain the receipt
+independently of state precision. The separate ordinal is released
+when the receiver catches up, moves to another stream or loses
+clock validity. Normal broadcast use leaves it empty.
+
+The retained electrical word is the current publication. Delivery of
+a superseded sample is rejected as stale. A donor entering an
+uncertain established relation needs explicit historical row
+correspondence. The transfer preflight returns unsupported where
+that evidence is absent. General history import and dependency-group
+lifecycle remain future work. Production call sites, clock
+publication, chip models and scheduler logic continue on their
+existing paths.
+
+The corrected X and Z witnesses consumed ordinal 4 once for donor A,
+yielding (0, LOW), (0, HIGH) and (1, HIGH). Donor B retained only
+(0, LOW) and (0, HIGH) on duplicate delivery. Six new tests checked
+13 executions. They covered receipt creation and invalidation,
+mixed rising and falling receivers, publication provenance and
+shared current realizations, delayed and stale delivery, attachment
+and power epochs, and exact and widened state containment.
+The earlier atomic carry and live handoff witnesses still passed
+in the full regression.
+
+The final native arm64 Debug suite passed 327 tests, 57 suites and
+632 executions with zero failures or skips. Every baseline test and
+parameterized argument identity matched. The standard Release
+build passed and includes arm64 and x86_64.
+
+### Performance and storage
+
+Matched native arm64 Debug and Release trials timed 65,536 prebuilt
+boundaries with a warm-up and five measured trials in each order.
+The new Release common-frontier fixture took 89.79 and 93.52 ms.
+The distinct-frontier fixture took 100.37 and 106.30 ms and reached
+64 retained rows, 66 reserved candidates, 65 evaluated candidates,
+128 state fragments and one row-limit widening in each trial.
+These fixtures characterize different input traces.
+
+Release initially showed +5.88% for the one-receiver definite case
+and +5.63% for the two-stage definite cascade. In reverse order
+these changed by +0.81% and −1.03%. Targeted retests measured +0.49%
+and +0.41% for the one-receiver case, +0.49% and −1.82% for the
+two-stage case, and +1.31% and +1.40% for the eight-receiver
+uncertain case. The larger increases did not repeat. Benchmark state
+checks and common-workload resource diagnostics matched.
+
+Exact row and widened lane strides remain 24 bytes. The local Int
+history stride increased from 32 to 40 bytes. The joint receiver
+stride increased from 152 to 168 bytes for the optional earlier
+ordinal. The local status occupies 8 inline bytes and an opt-in
+consumed receipt used approximately 96 heap bytes in the allocator
+probe. Selective delivery can temporarily retain the preceding
+active sample table while publishing a new version. An isolated
+copy-on-write probe measured approximately 192, 1,023 and 2,046
+bytes for tables of one, eight and sixteen streams. These are
+allocator estimates for the tested table shapes. Ordinary broadcast
+delivery keeps the group cursor and skips the extra table snapshot.
+No archived publication sequence is kept.
+
+The native results, original and corrected witnesses, source
+checksums, raw trials and allocation probes are retained under
+`work/phase5c3b2b1` in the 29 November Codex workspace
+`referenced-chatgpt-conversation-this-is-an`.
+Phase 5C.3b.2b.1 ends here with uncommitted local changes.
+
+## Phase 5C.3b.2b.2 historical row correspondence stop on 29 November 2026
+
+The Phase 5C.1 audit, three earlier architecture stops and corrected
+native regressions were reviewed. The checkout and local changes
+matched the preceding receipt phase. SHA-256 manifests matched all
+29 production chip, engine, net, pin, distribution and Workbench
+paths against the preserved Phase 5C.3b.1a snapshot. The receipt
+phase source and harness checksums also verified.
+
+A new disposable native arm64 witness advanced two rising-edge
+receivers through LOW–X–LOW. One history used a common old stream
+and the other used two independent old streams. Both histories
+then rebound to the same new stream and consumed the same definite
+LOW at the same attachment epoch. No resource widening occurred.
+
+| Historical clock choices | Exact joint counts after rebinding |
+| --- | --- |
+| Shared | (0,0), (1,1) |
+| Independent | (0,0), (0,1), (1,0), (1,1) |
+
+The local projections were identical, including the LOW-conditioned
+counts {0,1} of each receiver. Each corresponding shared receipt was
+also identical. The existing transfer preflight returned
+`alreadyConsumed` for both histories even when row correspondence
+was explicitly required and absent. Its missing-correspondence check
+is gated by the current electrical symbol being X or Z. A definite
+present clock can therefore bypass that check while historical
+uncertainty still changes the joint relation.
+
+The delivery receipt proves that the current electrical observation
+must be suppressed. Exact lifecycle admission additionally needs
+evidence linking the donor and destination rows, or proof that their
+histories are independent. Projecting the first relation to its local
+lanes loses that information even below every resource limit. A
+Cartesian merge would admit the impossible mixed counts for the
+shared case. Using its diagonal for the independent case would
+discard feasible states.
+
+Implementation stopped during the prerequisite admission audit.
+An exact transfer must carry or verify row correspondence independently
+of the current symbol. Where source lineage is unavailable, an
+explicit unsupported result or an authorised conservative transfer
+with established sample continuity is required. The planned lifecycle
+transactions, lifecycle oracle experiments and lifecycle measurements
+remain pending. The disposable witness, oracle output, checksums and
+native artifacts are retained under `work/phase5c3b2b2`.
+
+Native arm64 Debug reproduced 327 tests, 57 suites and 632
+executions with zero failures or skips. All 327 baseline test
+identities and 421 parameterized argument identities matched. The
+atomic carry, live continuity and receipt witness suites passed.
+The standard Release build passed with arm64 and x86_64 slices.
+The repository remains at 5fd69b1719666dccc23481d37a30d60ca49ee589.
+This status entry is the sole repository change.
+
+## Phase 5C.3b.2b.2a transfer-contract audit stop on 29 November 2026
+
+The audit reviewed the four prior architecture stops, the
+Phase 5C.1 contract and the retained historical correspondence
+witness. Native arm64 Debug reproduced 327 tests in 57 suites and
+632 executions with zero failures or skips. All 327 test identities
+and 421 parameterized argument identities matched. The standard
+Release build passed. All 29 production SHA-256 checks matched the
+preserved Phase 5C.3b.1a manifest.
+
+The original historical witness reproduced for X and Z. Shared
+history yielded only (0,0) and (1,1), while independent history
+yielded all four pairs. The new shared definite LOW, local
+projections, previous bits and consumption receipts matched.
+Current preflight returned `alreadyConsumed` even when required
+row correspondence was absent. No resource widening occurred.
+The earlier atomic carry, live rewire and receipt witnesses all
+passed in the baseline suites.
+
+A separate native witness exposed a missing electrical authority
+check. Receivers A and B shared the same stream and attachment
+and power epochs. A had consumed ordinal 2. B consumed the
+current X or Z at ordinal 4 while held at count zero. The receipt
+is extracted by receiver key, but the standalone value carries
+only electrical scope and observation ordinals. A's receipt
+produced `deliver`; presenting B's genuine receipt for A produced
+`alreadyConsumed`, even with exact joint rows available.
+The independent oracle and actual delivery yielded count 0 on
+LOW and 1 on HIGH for A. The substituted receipt would suppress
+the feasible HIGH-branch increment. The diagnostic left the
+original preflight inputs unchanged.
+
+An independently verifiable transfer needs to bind each receipt
+to the receiver and immutable donor snapshot that supplied its
+device state. A verified extraction or ownership-bearing envelope
+can carry that evidence. Receiver identity alone cannot establish
+that an old state and a newer receipt describe the same snapshot.
+Historical admission separately needs current-generation row
+correspondence, retained joint backing, or proof of independence
+at every present electrical symbol.
+
+Implementation stopped at this additional representation limit.
+The transfer-contract matrix records exact, conservative and
+unsupported cases and their continuity and historical risks.
+It covers 14 operations, including merge/split, delayed delivery,
+pending histories, atomic controls and resource reclamation.
+Admission implementation, corrected acceptance experiments, and
+matched performance and storage measurements remain pending.
+
+The witnesses, machine-readable matrix, source checksums and
+native artifacts are retained under `work/phase5c3b2b2a` in the
+29 November Codex workspace. The repository remains at
+`5fd69b1719666dccc23481d37a30d60ca49ee589`. This status entry is
+the sole repository change.
+
+## Phase 5C.3b.2b.2a continued, verified transfer admission on 29 November 2026
+
+Reproduced both outstanding native witnesses before editing. After X
+or Z historical uncertainty, shared history contained only (0,0) and
+(1,1), while independent history contained all four count pairs.
+They presented identical LOW-conditioned projections and receipts.
+In the ownership witness, presenting B's real ordinal-4 receipt for
+lagging A changed the old preflight from deliver to alreadyConsumed,
+omitting the feasible HIGH-branch count 1.
+
+The transfer API now takes a sealed receiver handle extracted from an
+immutable, transaction-scoped source. Its owner key includes the
+source relation identity and receiver key. Its unique lease generation
+binds the model, domain, predecessor state and validity, current
+sample, receipt, binding, epochs and fence together. An opt-in
+fixed-binding local donor also preserves the local ordinal independently
+of the shared ordinal. The lease expires on leaving the scope and
+frees its backing even if the caller keeps a handle. Existing
+production call sites continue using their previous clock paths.
+
+Admission independently reports electrical and historical verdicts.
+It rejects a wrong owner, an old snapshot, a mismatched publication
+or inadequate electrical proof. An exact historical claim needs the
+same retained complete source or proven factorisation. The
+factorisation proof compares complete, bounded projections over
+disjoint receiver and stream sets and tests cardinality without
+building a Cartesian product. Distinct stream IDs alone supply no
+independence evidence. The receipt-only preflight also checks
+required correspondence at every electrical symbol. An explicit
+conservative policy permits conditioned projection after electrical
+validation and preserves the coarse designation. Preflight is
+read-only. Cross-source row joins, destination compatibility and
+atomic lifecycle commits remain for the lifecycle phase.
+
+The corrected X/Z tests retained the original distinct joint sets and
+rejected missing correspondence even at definite LOW. The ownership
+checks rejected another receiver and an expired generation for all
+four symbols. Valid delayed delivery, historical dependence after
+electrical separation, exact factorisation, explicit seed admission,
+local ordinals and widened containment passed. Earlier witness
+suites for atomic carry, live continuity and receipts also passed.
+
+Native arm64 Debug reproduced 327 tests, 57 suites and 632 baseline
+executions. The candidate passed 333 tests, 58 suites and 642
+executions with zero failures or skips. All 327 baseline identities
+and 421 argument identities matched. The standard Release build
+passed. All 29 production file SHA-256 values matched the preserved
+Phase 5C.3b.1a manifest.
+
+Matched native Debug and Release benchmarks used one warm-up, five
+measured trials, and both execution orders. A 64-row source validated
+65,536 exact admissions in 29.08 and 28.94 ms in Release. The
+4,096-operation partition trials took 423.51 and 423.03 ms. The
+first-order Release distinct-frontier increase of 5.59% measured
+4.20% in reverse and 3.96% and 1.04% in targeted repeat orders.
+Benchmark state checks and shared workload high-water marks matched.
+
+The fixed group stride increases by 16 bytes for its UUID, from
+32 to 48 bytes. Exact row stride remains 24 bytes. The isolated
+allocator reported a 448-byte lease object, a 24-byte owner,
+16-byte receiver handle and 24-byte partition certificate. The
+lease borrows existing row backing by copy-on-write. Partition
+validation uses bounded temporary projections and constructs no
+product. The reported lease allocation excludes nested buffers.
+The existing transition and storage limits were retained.
+
+The scoped contract supplies the evidence needed to design lifecycle
+transactions. Before enabling them, the implementation must verify
+multi-source capture and resource reservation, prove any cross-source
+history relationship, and commit a destination against the captured
+generation. The tests here do not exercise those operations.
+
+Raw evidence is in `work/phase5c3b2b2a-continued`. The checkpoint
+remains `5fd69b1` with changes uncommitted.
+
+## Phase 5C.3b.2b pending publication provenance stop on 30 November 2026
+
+The verified transfer contract and five architectural witnesses
+were reviewed. Native arm64 Debug reproduced 333 tests in 58
+suites and 642 executions with zero failures or skips. All 333
+test identities and 427 parameterized argument identities matched.
+The earlier atomic carry, rewire, receipt, historical correspondence,
+and ownership witness tests passed. The standard Release application
+built with arm64 and x86_64 slices. The 29 production SHA-256 values
+matched the preserved Phase 5C.3b.1a manifest.
+
+A disposable native arm64 witness found that clock-history handoff
+retains the predecessor bit and device state but drops the
+publication identity that established them. It staged a receiver
+after consuming X or Z under reset at ordinal 2 or at current
+ordinal 4, while the publisher remained live outside staging.
+Both captured snapshots had the same two count-zero predecessor
+rows, no staging publication and no receipt. The old stream cursor
+was absent from the staging group.
+
+The oracle for returning to that same live publisher allows
+(0, LOW), (0, HIGH), and (1, HIGH) when ordinal 4 is still owed.
+When ordinal 4 was already consumed, it permits only (0, LOW) and
+(0, HIGH). The foundation produced all three pairs in both cases
+for X and Z, with no resource widening. This synthetic trace
+holds the publisher identity live. A physically retired identity
+requires rejection under the existing electrical contract.
+
+The missing predecessor provenance blocks receipt-preserving
+import of already-pending history. A verified owner snapshot must
+carry the predecessor publication ID alongside its correlated bit
+and device state, while keeping that evidence separate from active
+destination receipt authority. Rejoin to a verified identical live
+publication must reuse its established realization. Neither a
+blanket suppression nor a resampling policy preserves both traces.
+
+Implementation stopped at the representation boundary. The
+14-operation lifecycle matrix marks verified baseline behavior,
+admission conditions, resource and oracle evidence, and unverified
+lifecycle work. Lifecycle transactions, acceptance experiments and
+matched benchmarks remain pending, along with production
+CD4510/CD4516 integration. Raw evidence is under
+`work/phase5c3b2b2b` in the 29 November Codex workspace.
+The checkpoint remains `5fd69b1`. This status entry is the only
+repository change.
+
+## Phase 5C controlled checkpoint and development deferral on 30 November 2026
+
+Phase 5C is partially complete. This checkpoint preserves shared electrical
+sample identity and distribution, bounded correlated-state relations, and
+atomic whole-row transitions from immutable predecessor states. The tested
+foundation preserves receiver clock-history continuity and distinguishes
+shared sample receipts from individual receiver consumption frontiers.
+Transaction-scoped transfer admission validates receiver ownership, immutable
+snapshot binding, historical row correspondence and proven independence.
+Bounded preflight and conservative widening limit resource use. The matched
+native Debug and Release performance evidence remains in
+`work/phase5c3b1a` and the subsequent phase evidence directories.
+
+The five architectural witnesses resolved within the tested foundation cover
+atomic predecessor state, receiver clock-history continuity, shared sample
+consumption identity, historical row correspondence, and receipt ownership
+with snapshot binding. Production components retain Phase 5B correlated
+clock-history behavior. No production model has migrated to the joint
+relation foundation.
+
+Pending predecessor publication provenance remains unresolved. The retained
+X and Z witness in `work/phase5c3b2b2b/witness` stages two indistinguishable
+pending histories, one owing live publication 4 and one having already
+consumed it. On returning to the still-live publisher, only the first history
+allows the successor (count 1, HIGH). The foundation currently allows it in
+both cases. Future lifecycle design should carry authoritative correlated
+state and predecessor publication provenance while keeping it separate from
+active destination receipt authority. This checkpoint implements no such change.
+
+Fresh native ARM64 Debug verification passed 333 tests in 58 suites and
+642 executions with zero failures or skips. All 333 test identities and 427
+parameterized argument identities matched the retained baseline. The five
+resolved witness regressions passed. The standard Release application built,
+and all 29 production source SHA-256 values matched the Phase 5C.3b.1a
+manifest, including the unchanged optimized CD4060. Experimental fixtures,
+benchmark data and build products remain local.
+
+Deferred Phase 5C work:
+
+- Phase 5C.3b.2b.2b — Dynamic dependency-group lifecycle.
+- Phase 5C.3b.3 — CD4510/CD4516 production integration.
+- Phase 5C.3c — CD4029 shared-history integration.
+- Phase 5C.3d — CD4027 shared-history integration.
+- Phase 5C.3e — CD4060 shared-history and derived-clock integration.
+- Phase 5C.4 — Complete shared-history integration verification.
+
+Development roadmap:
+
+- Phase 5D — Gated clocks and ripple counters, beginning with a read-only
+  architecture audit.
+- Phase 5E — Simultaneous clock-source scheduling.
+- Phase 5F — Integration and performance verification.
+- Phase 6 — Simulation convergence and feedback.
+- Phase 7 — Complete six-digit clock verification.
+
+Prioritize improvements that can proceed independently of the deferred
+lifecycle work. Record dependencies on that work and preserve its established
+continuity, consumption and correlation requirements.

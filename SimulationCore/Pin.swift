@@ -18,13 +18,32 @@ final class Pin: Identifiable {
     var tracksClockProvenance = false
     var clockDriveObservations: [ObjectIdentifier: ClockDriveObservation] = [:]
     private(set) var clockPublication: UInt64 = 0
+    weak var clockStream: ClockSampleStream?
+    private var directClockStream: ClockSampleStream?
+    private(set) var clockSamplePowerEpoch: UInt64 = 0
+
+    var sharedClockSample: SharedClockSample? { clockStream?.sample }
+
+    /// Adapter for standalone receivers evaluated without a SimulationEngine.
+    func sampleDirectClockInput() -> SharedClockSample {
+        if let sharedClockSample { return sharedClockSample }
+        let stream = directClockStream ?? ClockSampleStream()
+        directClockStream = stream
+        return stream.observe(self)
+    }
+
+    func invalidateClockSamplePowerEpoch() {
+        clockSamplePowerEpoch += 1
+    }
 
     /// Publish an independently identified source event before settling. This
-    /// distinguishes equal symbols at separate resolution boundaries. During
-    /// component evaluation, use drive() as usual.
+    /// distinguishes equal symbols at separate resolution boundaries.
+    /// Use drive() for ordinary component evaluation. An explicit publication
+    /// from a derived source must represent an actual causal event.
     func publishClockDrive(_ level: LogicState) {
         drive(level)
         clockPublication += 1
+        clockStream?.driverDidPublish(self)
     }
 
     let number: Int

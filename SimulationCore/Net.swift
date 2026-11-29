@@ -1,6 +1,7 @@
 
 final class Net {
     let name: String
+    weak var clockDistribution: ClockSampleDistribution?
 
     private(set) var pins: [Pin] = []
     private(set) var dcVoltage: Double?
@@ -17,6 +18,7 @@ final class Net {
         }
 
         pins.append(pin)
+        clockDistribution?.invalidateTopology()
         resolve()
     }
 
