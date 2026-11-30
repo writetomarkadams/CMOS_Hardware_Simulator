@@ -25,6 +25,12 @@ struct CircuitImportPreview {
     fileprivate struct Model {
         let name: String
         var units: MultiUnitChip? = nil
+        /// Oscillator frequency read from the KiCad value, if it states one.
+        var frequency: ClockFrequency? = nil
+        /// Pins KiCad leaves unconnected on purpose; a lone net on one is not a warning.
+        var noConnectPins: Set<String> = []
+        /// Messages shown after the part reference, for facts the file cannot carry.
+        var notes: [String] = []
         let make: () -> any LogicComponent
     }
 
@@ -105,12 +111,7 @@ struct CircuitImportPreview {
             }
             let availablePins = model.units?.allUnits.flatMap(\.pinNumbers) ?? Array(component.pins.keys)
             let pinNumbers = Set(availablePins.filter { component.pins[$0] != nil }.map { String($0) })
-            let noConnectPins: Set<String>
-            switch component {
-            case is MAN72A: noConnectPins = ["4", "5", "9", "12"]
-            case is MAN74A: noConnectPins = ["3", "5", "10", "11"]
-            default: noConnectPins = []
-            }
+            let noConnectPins = model.noConnectPins
             let unsupported = connections.filter { connection in
                 let terminal = connection.terminal
                 return !pinNumbers.contains(terminal.pin) &&
@@ -142,6 +143,7 @@ struct CircuitImportPreview {
                     warnings.append("\(part.reference) pin \(pin): expected a \(rail) supply. Check this connection before simulating.")
                 }
             }
+            warnings.append(contentsOf: model.notes.map { "\(part.reference): \($0)" })
             entries.append(Entry(part: part, model: model.name))
             mappings.append(Mapping(reference: part.reference, model: model))
             models[part.reference] = component
@@ -192,6 +194,20 @@ struct CircuitImportPreview {
 
     private enum ValueError: Error { case invalid }
 
+    /// KiCad stores the symbol name as the value, so a frequency is present only if the user
+    /// edited the value, for example "32.768kHz" or "CXO_DIP8 1MHz".
+    static func frequency(in value: String) -> ClockFrequency? {
+        let text = value.replacingOccurrences(of: "CXO_DIP8", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for unit in [ClockFrequencyUnit.megahertz, .kilohertz] where text.hasSuffix(unit.rawValue.lowercased()) {
+            let number = text.dropLast(unit.rawValue.count).trimmingCharacters(in: .whitespaces)
+            guard let parsed = Double(number) else { return nil }
+            let frequency = ClockFrequency(value: parsed, unit: unit)
+            return frequency.isValid ? frequency : nil
+        }
+        return nil
+    }
+
     private static func model(for part: ImportedCircuit.Part) throws -> Model? {
         switch (part.library, part.symbol) {
 
@@ -221,9 +237,15 @@ struct CircuitImportPreview {
             }
         case ("Connector", _), ("Connector_Generic", _):
             guard let kind = PinHeaderKind.allCases.first(where: { $0.footprint == part.footprint }),
-                  (part.library == "Connector" && part.symbol == kind.schematicSymbol + "_Pin") ||
+                  (part.library == "Connector" && part.symbol == kind.schematicSymbol + (kind.isDoubleRow ? "" : "_Pin")) ||
                   (part.library == "Connector_Generic" && part.symbol == kind.schematicSymbol) else { return nil }
             return Model(name: kind.name) { PinHeader(kind) }
+        case ("Oscillator", "CXO_DIP8"):
+            let stated = frequency(in: part.value)
+            let notes = stated == nil
+                ? ["KiCad does not store the oscillator frequency, so it imports at 1 MHz. Right-click the part and choose Set Frequency… (or put “32.768kHz” in the KiCad value)."]
+                : []
+            return Model(name: "CXO_DIP8", frequency: stated, notes: notes) { CXO_DIP8() }
         case ("Switch", "SW_Push"): return Model(name: "Switch") { MechanicalSwitch() }
         case ("Switch", "SW_SPDT"): return Model(name: "Switch") { MechanicalSwitch(.spdt) }
         case ("74xx", "74LS90"), ("74xx", "74LS92"), ("74xx", "74LS93"):
@@ -260,8 +282,10 @@ struct CircuitImportPreview {
             return Model(name: "CD4511") { SevenSegmentDriver(.cd4511) }
         case ("Timer", "NE555"), ("Timer", "NE555P"), ("Timer", "NE555D"):
             return Model(name: "NE555") { NE555() }
-        case ("Display_Character", "MAN72A"): return Model(name: "MAN72A") { MAN72A() }
-        case ("Display_Character", "MAN74A"): return Model(name: "MAN74A") { MAN74A() }
+        case ("Display_Character", "MAN72A"):
+            return Model(name: "MAN72A", noConnectPins: ["4", "5", "9", "12"]) { MAN72A() }
+        case ("Display_Character", "MAN74A"):
+            return Model(name: "MAN74A", noConnectPins: ["3", "5", "10", "11"]) { MAN74A() }
         case ("Transistor_BJT", "2N3906"): return Model(name: "2N3906") { Transistor(.twoN3906) }
         case ("Transistor_BJT", "2N3904"): return Model(name: "2N3904") { Transistor(.twoN3904) }
         case ("Transistor_BJT", "BC547"), ("Transistor_BJT", "BC547B"):
@@ -310,6 +334,7 @@ extension CircuitImportPreview {
         var wires: [WorkbenchWire] = []
         var junctions: [Int: CGPoint] = [:]
         var rotations: [Int: Int] = [:]
+        var clockFrequencies: [Int: ClockFrequency] = [:]
         var schematicMarks: [SchematicMark] = []
         var nextPartID: Int
         var nextChipNumber: Int
@@ -364,7 +389,9 @@ extension CircuitImportPreview {
                 let numbered = component is any PoweredChip || component is SevenSegmentDisplay
                 let chip = numbered ? placement.nextChipNumber : nil
                 if numbered { placement.nextChipNumber += 1 }
-                parts.append(addPart(mapping.model.name, component, chip: chip, reference: reference))
+                let part = addPart(mapping.model.name, component, chip: chip, reference: reference)
+                parts.append(part)
+                if let frequency = mapping.model.frequency { placement.clockFrequencies[part.id] = frequency }
             }
             for part in parts {
                 if let label = part.reference { usedReferences.insert(label) }
@@ -478,6 +505,7 @@ private extension CircuitImportPreview {
                 usedReferences.insert(part.reference ?? reference)
                 placement.positions[id] = origin
                 placement.rotations[id] = turns
+                if let frequency = mapping.model.frequency { placement.clockFrequencies[id] = frequency }
                 for pin in available.sorted() {
                     if activeTerminals.contains(.init(reference: mapping.reference, pin: String(pin))),
                        let point = instance.pins[String(pin)] {

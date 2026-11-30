@@ -2,7 +2,7 @@ import Foundation
 
 /// Ideal RC solver for supported grounded-capacitor 555 connections.
 /// Other networks are deliberately rejected rather than treated as a general analog circuit.
-final class NE555TimingSystem {
+final class NE555TimingSystem: TimingSystem {
     struct Network {
         let timer: NE555
         let capacitor: Capacitor
@@ -72,27 +72,9 @@ final class NE555TimingSystem {
         let diodes = components.compactMap { $0 as? Diode1N4148 }
         for resistor in resistors { resistor.isTimingElement = false }
         for diode in diodes { diode.isTimingElement = false }
-        var byPin: [ObjectIdentifier: Net] = [:]
-        for net in nets { for pin in net.pins { byPin[ObjectIdentifier(pin)] = net } }
-        func net(_ pin: Pin) -> Net? { byPin[ObjectIdentifier(pin)] }
-        func same(_ a: Pin, _ b: Pin) -> Bool {
-            guard let first = net(a), let second = net(b) else { return false }
-            return first === second
-        }
-        func rail(_ pin: Pin, _ rail: SupplyRail) -> Bool {
-            guard let node = net(pin) else { return false }
-            let desired: LogicState = rail == .fiveVolts ? .high : .low
-            return node.state == desired && node.pins.contains { $0.drivenSupplyRail == rail && $0.driveState == desired }
-        }
-        func opposite(_ resistor: Resistor, _ pin: Pin) -> Pin? {
-            if same(resistor.pins[1]!, pin) { return resistor.pins[2]! }
-            if same(resistor.pins[2]!, pin) { return resistor.pins[1]! }
-            return nil
-        }
-        func only(_ node: Net?, _ allowed: [Pin]) -> Bool {
-            guard let node else { return false }
-            return node.pins.allSatisfy { pin in allowed.contains { $0 === pin } }
-        }
+        let topology = NetTopology(nets: nets)
+        let net = topology.net, same = topology.same, rail = topology.rail
+        let opposite = topology.opposite, only = topology.only
         var found: [Network] = []
         for timer in components.compactMap({ $0 as? NE555 }) {
             timer.timingVoltage = nil
@@ -177,6 +159,11 @@ final class NE555TimingSystem {
         }
     }
 
+    var hasNetworks: Bool { !networks.isEmpty }
     var nextEventDelay: Double { networks.map(\.eventDelay).min() ?? .infinity }
     func integrate(_ seconds: Double) { for network in networks { network.integrate(seconds) } }
+
+    func voltage(on net: Net) -> Double? {
+        networks.first { network in net.pins.contains { $0 === network.timer.pins[6] } }?.capacitor.voltage
+    }
 }

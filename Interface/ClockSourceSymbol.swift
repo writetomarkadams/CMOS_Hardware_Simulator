@@ -33,10 +33,12 @@ struct ClockFrequency: Equatable, Codable {
         }
         guard let value = Double(number) else { return nil }
         let frequency = Self(value: value, unit: unit)
-        // Reject values that overflow the frequency or the clock's half-period.
-        guard frequency.hertz.isFinite, frequency.hertz > 0,
-              0.5 / frequency.hertz < Double(Int64.max) else { return nil }
-        return frequency
+        return frequency.isValid ? frequency : nil
+    }
+
+    /// Positive and finite, and its half-period fits the scheduler's integer time base.
+    var isValid: Bool {
+        hertz.isFinite && hertz > 0 && 0.5 / hertz < Double(Int64.max)
     }
 }
 

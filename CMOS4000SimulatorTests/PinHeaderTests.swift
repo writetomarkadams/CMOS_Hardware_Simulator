@@ -9,6 +9,7 @@ struct PinHeaderTests {
         case .two: ("Connector", "Conn_01x02_Pin")
         case .three: ("Connector_Generic", "Conn_01x03")
         case .eight: ("Connector", "Conn_01x08_Pin")
+        case .twoByEight: ("Connector_Generic", "Conn_02x08_Odd_Even")
         }
         let source = """
         (export (version "E")
@@ -43,9 +44,15 @@ struct PinHeaderTests {
         }
         let terminals = try #require(KiCadSymbol.pinHeaders[kind]?.terminals)
         #expect(terminals.map(\.id) == Array(kind.pinNumbers))
-        #expect(terminals.map(\.position.x) == terminals.map(\.position.x).sorted())
-        #expect(Set(terminals.map(\.position.y)).count == 1)
-        #expect(terminals.allSatisfy { $0.bodyEnd.y > $0.position.y })
+        if kind.isDoubleRow {
+            #expect(terminals.filter { $0.id % 2 == 1 }.allSatisfy { $0.position.x < 0 })
+            #expect(terminals.filter { $0.id % 2 == 0 }.allSatisfy { $0.position.x > 0 })
+            #expect(Set(terminals.map(\.position.y)).count == 8)
+        } else {
+            #expect(terminals.map(\.position.x) == terminals.map(\.position.x).sorted())
+            #expect(Set(terminals.map(\.position.y)).count == 1)
+            #expect(terminals.allSatisfy { $0.bodyEnd.y > $0.position.y })
+        }
     }
 
     @Test("A header footprint alone cannot override the schematic pin map")

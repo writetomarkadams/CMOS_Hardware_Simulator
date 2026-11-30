@@ -235,6 +235,18 @@ struct KiCadSymbol {
     static let pinHeaders: [PinHeaderKind: Self] = Dictionary(uniqueKeysWithValues:
         PinHeaderKind.allCases.map { kind in
             let pitch = 2.54
+            if kind.isDoubleRow {
+                // Odd pins on the left, even pins on the right, as in KiCad's Odd_Even symbol.
+                let rows = kind.rawValue / 2
+                let terminals = kind.pinNumbers.map { number in
+                    let left = number % 2 == 1
+                    return Terminal(id: number, name: "", style: "line",
+                                    position: CGPoint(x: left ? -7.62 : 7.62, y: Double((number - 1) / 2) * pitch),
+                                    inward: CGVector(dx: left ? 1 : -1, dy: 0), length: 5.08)
+                }
+                let body = CGRect(x: -2.54, y: -1.27, width: 5.08, height: Double(rows - 1) * pitch + 2.54)
+                return (kind, Self(body: body, terminals: terminals))
+            }
             let terminals = kind.pinNumbers.map { number in
                 Terminal(id: number, name: "", style: "line",
                          position: CGPoint(x: Double(number - 1) * pitch, y: -5.08),

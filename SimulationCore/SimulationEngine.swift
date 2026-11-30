@@ -42,13 +42,15 @@ final class SimulationEngine {
         let second: Int
     }
 
-    private let timing = NE555TimingSystem()
-    var hasTimingNetworks: Bool { !timing.networks.isEmpty }
+    // Registration order matters: later systems may claim parts the earlier ones leave alone.
+    private let timingSystems: [any TimingSystem] = [NE555TimingSystem(), SupplyCoupledResetSystem()]
+    var hasTimingNetworks: Bool { timingSystems.contains { $0.hasNetworks } }
 
     func timingVoltage(on net: Net) -> Double? {
-        timing.networks.first { network in
-            net.pins.contains { $0 === network.timer.pins[6] }
-        }?.capacitor.voltage
+        for system in timingSystems {
+            if let voltage = system.voltage(on: net) { return voltage }
+        }
+        return nil
     }
 
     struct TimeAdvance {
@@ -67,8 +69,8 @@ final class SimulationEngine {
         for _ in 0..<maximumEvents {
             let remaining = seconds - elapsed
             if remaining <= 0 { break }
-            let step = min(remaining, timing.nextEventDelay)
-            timing.integrate(step)
+            let step = min(remaining, timingSystems.map { $0.nextEventDelay }.min() ?? .infinity)
+            for system in timingSystems { system.integrate(step) }
             elapsed += step
             let stepStable = settle()
             stable = stepStable && stable
@@ -147,7 +149,9 @@ final class SimulationEngine {
         let lowerTransistorByUpper = seriesNPNPairs()
         var links: [NetLink] = []
         resolve(electricalNets, links: links)
-        timing.configure(components: components, nets: nets, automaticPower: automaticallyPowerChips)
+        for system in timingSystems {
+            system.configure(components: components, nets: nets, automaticPower: automaticallyPowerChips)
+        }
         for _ in 0..<maximumIterations {
             let nextLinks = switches.flatMap { device -> [NetLink] in
                 if let chip = device as? any PoweredChip,
@@ -168,7 +172,7 @@ final class SimulationEngine {
             let modeled = switches.contains { $0 is AnalogSwitch } ? [] : DiscreteDC.apply(
                 components: components, nets: nets, excludedTerminals: mechanicalTerminals
             )
-            timing.prepareInputs()
+            for system in timingSystems { system.prepareInputs() }
             if clockDistribution.needsTopology || clockLinks != links {
                 bindClockIslands(electricalNets, links: links)
                 clockLinks = links

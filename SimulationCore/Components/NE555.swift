@@ -1,5 +1,5 @@
 /// Digital NE555 plus ideal comparator inputs from recognised RC timing networks.
-final class NE555: PoweredChip {
+final class NE555: PoweredChip, TimingDiagnosing {
     let supplyPins = (vdd: 8, vss: 1)
     let pins: [Int: Pin]
     var timingVoltage: Double?

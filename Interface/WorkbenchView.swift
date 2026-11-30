@@ -160,7 +160,7 @@ struct WorkbenchView: View {
         .sheet(item: $editingOscillator) { part in
             if let source = part.component as? CXO_DIP8 {
                 ClockFrequencyEditor(frequency: bench.clockFrequency(for: part.id, source: source),
-                                     units: [.kilohertz, .megahertz]) {
+                                     units: source.allowedFrequencyUnits) {
                     bench.setClockFrequency($0, for: part.id)
                 }
             }

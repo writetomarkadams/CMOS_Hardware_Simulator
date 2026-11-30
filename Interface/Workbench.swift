@@ -322,6 +322,13 @@ final class WorkbenchSwitch: LogicComponent {
 }
 
 class WorkbenchClock: LogicComponent {
+    /// Units the frequency editor offers and the workbench accepts.
+    var allowedFrequencyUnits: [ClockFrequencyUnit] { ClockFrequencyUnit.allCases }
+
+    func accepts(_ frequency: ClockFrequency) -> Bool {
+        allowedFrequencyUnits.contains(frequency.unit) && frequency.isValid
+    }
+
     let pins: [Int: Pin]
     let output: Pin
     private(set) var phase: LogicState = .low
@@ -359,6 +366,7 @@ final class CXO_DIP8: WorkbenchClock, PoweredChip {
     }
 
     override var defaultFrequency: ClockFrequency { ClockFrequency(value: 1, unit: .megahertz) }
+    override var allowedFrequencyUnits: [ClockFrequencyUnit] { [.kilohertz, .megahertz] }
 
     var isEnabled: Bool { enable.state == .high || enable.state == .highImpedance }
 
@@ -881,8 +889,7 @@ final class Workbench {
 
     func setClockFrequency(_ frequency: ClockFrequency, for id: Int) {
         guard let source = parts.first(where: { $0.id == id })?.component as? WorkbenchClock,
-              !(source is CXO_DIP8) || frequency.unit != .hertz,
-              frequency.hertz.isFinite, frequency.hertz > 0, 0.5 / frequency.hertz < Double(Int64.max),
+              source.accepts(frequency),
               clockFrequency(for: id, source: source) != frequency else { return }
         recordEdit()
         clockFrequencies[id] = frequency
@@ -1381,7 +1388,7 @@ final class Workbench {
                      schematicMarks: (append ? schematicMarks : []) + imported.schematicMarks,
                      positions: (append ? positions : [:]).merging(imported.positions) { _, incoming in incoming },
                      rotations: (append ? rotations : [:]).merging(imported.rotations) { _, incoming in incoming },
-                     clockFrequencies: append ? clockFrequencies : [:],
+                     clockFrequencies: (append ? clockFrequencies : [:]).merging(imported.clockFrequencies) { _, incoming in incoming },
                      ledColours: append ? ledColours : [:], resistances: [], capacitances: [],
                      scopeProbes: append ? scopeProbes : [:], nextPartID: imported.nextPartID,
                      nextChipNumber: imported.nextChipNumber, nextWireID: imported.nextWireID))
@@ -1553,7 +1560,8 @@ final class Workbench {
 
     private func publishReadings() {
         let issues = Dictionary(uniqueKeysWithValues: parts.compactMap { part -> (Int, String)? in
-            guard let timer = part.component as? NE555, let issue = timer.timingIssue else { return nil }
+            let issue = (part.component as? any TimingDiagnosing)?.timingIssue
+            guard let issue else { return nil }
             return (part.id, issue)
         })
         if issues != timingIssues { timingIssues = issues }

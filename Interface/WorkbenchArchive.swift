@@ -222,9 +222,9 @@ struct WorkbenchArchive: Codable, FileDocument {
                 guard validID(number), chipNumbers.insert(number).inserted else { throw ArchiveError.invalidCircuit }
             }
             if let frequency = part.frequency {
-                guard component is WorkbenchClock, !(component is CXO_DIP8) || frequency.unit != .hertz,
-                      frequency.hertz.isFinite, frequency.hertz > 0,
-                      0.5 / frequency.hertz < Double(Int64.max) else { throw ArchiveError.invalidCircuit }
+                guard let clock = component as? WorkbenchClock, clock.accepts(frequency) else {
+                    throw ArchiveError.invalidCircuit
+                }
             }
             if part.colour != nil && !(component is WorkbenchLED) { throw ArchiveError.invalidCircuit }
             let restored = WorkbenchPart(id: part.id, name: part.name, component: component,

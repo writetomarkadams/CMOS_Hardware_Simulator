@@ -29,6 +29,8 @@ struct SchematicSymbolView: View {
         bench.componentAppearance == .physicalDIP && part.component is Diode1N4148
     }
     private var isPinHeader: Bool { part.component is PinHeader }
+    /// Single-row headers have vertical pins; the two-row IDC header has horizontal ones.
+    private var isRowHeader: Bool { (part.component as? PinHeader).map { !$0.kind.isDoubleRow } ?? false }
     private var isDiode: Bool { part.component is Diode1N4148 || part.component is LED3mm }
     private var isXORGate: Bool {
         part.unitPlacement?.kind == .xor && part.unitPlacement?.isPowerUnit == false
@@ -292,8 +294,8 @@ struct SchematicSymbolView: View {
                 .font(.system(size: 8, design: .monospaced))
                 .foregroundStyle(outline)
                 .allowsHitTesting(false)
-                .rotationEffect(.degrees(isPinHeader ? -90 : 0))
-                .position(x: (endpoint.x + inner.x) / 2 + (isPinHeader ? -7 : pin.inward.dx == 0 ? 10 : 0),
+                .rotationEffect(.degrees(isRowHeader ? -90 : 0))
+                .position(x: (endpoint.x + inner.x) / 2 + (isRowHeader ? -7 : pin.inward.dx == 0 ? 10 : 0),
                           y: (endpoint.y + inner.y) / 2 - (usesAxialDiode ? 13 : pin.inward.dy == 0 ? 7 : 0))
                 .accessibilityHidden(true)
 
@@ -335,7 +337,9 @@ struct SchematicSymbolView: View {
         }
         context.stroke(path, with: .color(outline), lineWidth: 1)
         if isPinHeader {
-            let contact = CGRect(x: inner.x - 1.5, y: inner.y - 3, width: 3, height: 6)
+            let contact = pin.inward.dx == 0
+                ? CGRect(x: inner.x - 1.5, y: inner.y - 3, width: 3, height: 6)
+                : CGRect(x: inner.x - 3, y: inner.y - 1.5, width: 6, height: 3)
             context.fill(Path(contact), with: .color(isSelected ? .schematicSelectionInk : outline))
         }
     }

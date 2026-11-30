@@ -1,6 +1,26 @@
-final class CD40106: LogicComponent {
+/// CD40106B hex Schmitt-trigger inverter.
+///
+/// Digital inputs behave as before: a definite level inverts, anything else gives X.
+/// An RC network may instead supply an analog input voltage (`analogInputs`). Those
+/// inputs use the typical datasheet thresholds at VDD = 5 V with hysteresis: the output
+/// goes LOW at or above `positiveThreshold`, HIGH at or below `negativeThreshold`, and
+/// holds its last level in between. An analog input that starts between the thresholds
+/// has no defined level until it crosses one.
+final class CD40106: LogicComponent, TimingDiagnosing {
     static let gatePins = [(1, 2), (3, 4), (5, 6), (9, 8), (11, 10), (13, 12)]
+    /// Typical VP and VN at VDD = 5 V (TI SCHS097F). Minimum/maximum values are not modelled.
+    static let positiveThreshold = 2.9
+    static let negativeThreshold = 1.9
+    static let thresholdTolerance = 1e-9
+
     let pins: [Int: Pin]
+
+    /// Analog input voltages by input pin number, set by `SupplyCoupledResetSystem`.
+    var analogInputs: [Int: Double] = [:]
+    /// Shown as a warning when a supply-coupled RC network on an input is unsupported.
+    var timingIssue: String?
+    // Last definite level seen by each input pin (.high or .low).
+    private var held: [Int: LogicState] = [:]
 
     init() {
         var pinMap = [
@@ -15,9 +35,29 @@ final class CD40106: LogicComponent {
         pins = pinMap
     }
 
+    /// Hysteresis memory does not survive losing power.
+    func powerDidFail() {
+        held.removeAll()
+        analogInputs.removeAll()
+    }
+
     func evaluate() {
         for (input, output) in Self.gatePins {
-            pins[output]!.drive(pins[input]!.state.inverted)
+            pins[output]!.drive(level(of: input).inverted)
         }
+    }
+
+    private func level(of input: Int) -> LogicState {
+        if let volts = analogInputs[input], volts.isFinite {
+            if volts >= Self.positiveThreshold - Self.thresholdTolerance {
+                held[input] = .high
+            } else if volts <= Self.negativeThreshold + Self.thresholdTolerance {
+                held[input] = .low
+            }
+            return held[input] ?? .undefined
+        }
+        let state = pins[input]!.state
+        if state == .high || state == .low { held[input] = state } else { held[input] = nil }
+        return state
     }
 }
