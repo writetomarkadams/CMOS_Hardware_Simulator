@@ -43,13 +43,13 @@ struct SN74LSCounterTests {
         bench.add(kind.rawValue, component: kind.makeComponent())
         let reset = addInput(bench, pins: resetPins(kind))
         if kind == .ls90 { _ = addInput(bench, pins: [6]) }
+        let a = addInput(bench, pins: [14])
+        let b = addInput(bench, pins: [1])
         expectOutput(bench, kind, nil)
         bench.toggle(reset)
         expectOutput(bench, kind, 0)
         bench.toggle(reset)
 
-        let a = addInput(bench, pins: [14])
-        let b = addInput(bench, pins: [1])
         for expected in [1, 0, 1] {
             expectOutput(bench, kind, 1 - expected)
             bench.toggle(a)
@@ -205,10 +205,11 @@ struct SN74LSCounterTests {
         connect(bench, terminal(4, 2), terminal(5))
         connect(bench, terminal(6), terminal(5))
 
+        connect(bench, terminal(1, 1), terminal(3))
         let reset = addInput(bench, pins: [2, 3])
-        bench.toggle(reset)
-        bench.toggle(reset)
         connect(bench, terminal(1, 14), terminal(5))
+        bench.toggle(reset)
+        bench.toggle(reset)
         let voltage = try #require(bench.circuitNet(at: terminal(1, 14))?.dcVoltage)
         #expect(abs(voltage - target) < 1e-6)
         let expected: LogicState = target < 0.8 ? .low : target > 2 ? .high : .undefined
@@ -217,7 +218,10 @@ struct SN74LSCounterTests {
         bench.removeWire(try #require(bench.wires.last).id)
         #expect(bench.readings[terminal(1, 14)] == .highImpedance)
         connect(bench, terminal(1, 14), terminal(3))
-        expectOutput(bench, .ls93, 0) // Open to LOW is not a falling edge.
+        // The open boundary admits either predecessor level. A prior
+        // guaranteed HIGH forces one falling edge before the final LOW.
+        #expect(bench.readings[terminal(1, 12)] == (expected == .high ? .high : .undefined))
+        for pin in [9, 8, 11] { #expect(bench.readings[terminal(1, pin)] == .low) }
     }
 
     @Test(arguments: kinds)
@@ -477,14 +481,70 @@ extension SN74LSCounterTests {
 
         let sequence = kind == .ls92 ? [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13] :
             Array(0..<(kind == .ls90 ? 10 : 16))
-        for step in 1...(2 * sequence.count) {
+        for step in 1...(sequence.count * sequence.count) {
             try c.pulse(c.clockA)
             let value = sequence[step % sequence.count]
             c.expectWord((0..<4).reversed().map { value & (1 << $0) == 0 ? "0" : "1" }.joined())
-            let downstreamWord = ["0000", "0001", "0010"][step / sequence.count]
+            let next = sequence[(step / sequence.count) % sequence.count]
+            let downstreamWord = (0..<4).reversed().map { next & (1 << $0) == 0 ? "0" : "1" }.joined()
             c.expectWord(downstreamWord, on: downstream)
             try c.settle()
             c.expectWord(downstreamWord, on: downstream)
         }
+    }
+
+    @Test(arguments: kinds, [false,true])
+    func correlatedFallingClocks(kind: CounterChip, automatic: Bool) throws {
+        let c = Circuit(kind, automatic: automatic)
+        func clear() throws {
+            c.resetA.drive(.high); c.resetB.drive(.high)
+            c.clockA.drive(.high); c.clockB.drive(.high)
+            try c.settle()
+            try c.drive(c.resetA,.low)
+        }
+        for symbol in [LogicState.undefined,.highImpedance] {
+            for input in [c.clockA,c.clockB] {
+                let isA = input === c.clockA
+                let uncertain = isA ? "000X" : "00X0"
+                try clear()
+                try c.drive(input,symbol)
+                c.expectWord(uncertain)
+                try c.settle()
+                c.expectWord(uncertain)
+                try c.drive(input,.low)
+                c.expectWord(isA ? "0001" : "0010")
+                try clear()
+                try c.drive(input,symbol)
+                try c.drive(input,.high)
+                c.expectWord(uncertain)
+            }
+        }
+
+        try clear()
+        c.clockA.drive(.low); c.clockB.drive(.low)
+        try c.settle()
+        c.expectWord("0011")
+        try c.settle()
+        c.expectWord("0011")
+
+        try clear()
+        let clockPin = c.chip.pins[14]!
+        let clockNet = try #require(c.engine.nets.first { $0.pins.contains { $0 === c.clockA } })
+        let weak = Pin(number:1,name:"weak",direction:.output,isWeakDriver:true)
+        let strong = Pin(number:1,name:"contender",direction:.output)
+        clockNet.connect(weak); clockNet.connect(strong)
+        try c.drive(strong,.low)
+        let first = try #require(clockPin.sharedClockSample)
+        #expect(first.level == .undefined)
+        weak.publishClockDrive(.high)
+        try c.settle()
+        #expect(clockPin.sharedClockSample == first)
+        strong.publishClockDrive(.low)
+        try c.settle()
+        #expect(clockPin.sharedClockSample?.id.ordinal == first.id.ordinal + 1)
+        c.clockA.drive(.highImpedance); strong.drive(.highImpedance)
+        try c.settle()
+        #expect(clockPin.state == .high)
+        c.expectWord("000X")
     }
 }

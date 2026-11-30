@@ -14,48 +14,90 @@ private func and(_ a: LogicState, _ b: LogicState) -> LogicState {
     return a == .high && b == .high ? .high : .undefined
 }
 
-// Only CD4017 and CD4026 use this clock/inhibit rule. Capture both
-// resolved pin levels on every pass, including while reset is asserted.
+// Four ten-bit lanes, indexed by (clock << 1) | inhibit. While unseeded
+// only the low lane is used, and the first observation cannot count.
 private struct DecodedDecadeState {
-    private static let allCounts = Set(0..<10)
-    private var candidates = Self.allCounts
-    private var previousClock: LogicState = .undefined
-    private var previousInhibit: LogicState = .undefined
+    private static let countMask: UInt64 = 0x3ff
+    private var rows = Self.countMask
+    private var previousClock: SharedClockSampleID?
+    private var previousInhibit: SharedClockSampleID?
 
-    mutating func update(clock: LogicState, inhibit: LogicState, reset: LogicState) {
-        defer {
-            previousClock = clock
-            previousInhibit = inhibit
-        }
+    private var seeded = false
 
-        if reset == .high {
-            candidates = [0]
-            return
-        }
+    mutating func update(clock: Pin, inhibit: Pin, reset: LogicState) {
+        let clockMask = Self.levelMask(clock.state)
+        let inhibitMask = Self.levelMask(inhibit.state)
+        // A definite input has just one realization, even on a new stream.
+        // Use the electrical observation identity only for an uncertain bit.
+        let clockID = clockMask == 3 ? clock.sampleDirectClockInput().id : nil
+        let inhibitID = inhibitMask == 3 ? inhibit.sampleDirectClockInput().id : nil
+        let hadHistory = seeded
+        let newClock = clockID == nil || previousClock != clockID
+        let newInhibit = inhibitID == nil || previousInhibit != inhibitID
+        seeded = true
+        previousClock = clockID
+        previousInhibit = inhibitID
 
-        let risingClock = previousClock == .low && clock == .high
-        let stableInhibit = previousInhibit == inhibit
-        let fallingInhibit = previousInhibit == .high && inhibit == .low
-        let stableHighClock = previousClock == .high && clock == .high
-
-        if risingClock && stableInhibit {
-            let inhibitLevels = PresettableCounterState.possibilities(inhibit)
-            if inhibitLevels.contains(false) {
-                let advanced = Set(candidates.map { ($0 + 1) % 10 })
-                candidates = inhibitLevels.contains(true) ? candidates.union(advanced) : advanced
+        if clockMask != 3 && inhibitMask != 3 {
+            let pair = (clockMask == 2 ? 2 : 0) + (inhibitMask == 2 ? 1 : 0)
+            let shift = pair * 10
+            if rows >> shift != 0 && rows & ~(Self.countMask << shift) == 0 {
+                if reset == .high { rows = 1 << shift }
+                if reset != .low { rows |= 1 << shift }
+                return
             }
-        } else if fallingInhibit && stableHighClock {
-            candidates = Set(candidates.map { ($0 + 1) % 10 })
         }
 
-        if reset != .low { candidates.insert(0) }
+        let shared = clockID != nil && clockID == inhibitID
+        var next: UInt64 = 0
+        var remaining = rows
+        while remaining != 0 {
+            let from = remaining.trailingZeroBitCount / 10
+            let shift = from * 10
+            let counts = (remaining >> shift) & Self.countMask
+            remaining &= ~(Self.countMask << shift)
+            // A pin with no new observation keeps its realized value.
+            let clocks = newClock ? clockMask : 1 << (from >> 1)
+            let inhibits = newInhibit ? inhibitMask : 1 << (from & 1)
+            for c in 0...1 where clocks & (1 << c) != 0 {
+                for i in 0...1 where inhibits & (1 << i) != 0 && (!shared || c == i) {
+                    let to = (c << 1) | i
+                    // The qualified transitions are LOW/LOW -> HIGH/LOW
+                    // and HIGH/HIGH -> HIGH/LOW. A two-bit change holds.
+                    let advances = hadHistory && to == 2 && (from == 0 || from == 3)
+                    var updated = advances ? ((counts << 1) & Self.countMask) | (counts >> 9) : counts
+                    if reset == .high { updated = 1 }
+                    if reset != .low { updated |= 1 }
+                    next |= updated << (to * 10)
+                }
+            }
+        }
+        rows = next
     }
 
-    func output(_ highAtCount: (Int) -> Bool) -> LogicState {
-        PresettableCounterState.consensus(
-            low: candidates.contains { !highAtCount($0) },
-            high: candidates.contains(where: highAtCount)
-        )
+    private static func levelMask(_ level: LogicState) -> Int {
+        switch level {
+        case .low: 1
+        case .high: 2
+        case .undefined, .highImpedance: 3
+        }
+    }
+
+    var possibleCounts: UInt64 {
+        (rows | (rows >> 10) | (rows >> 20) | (rows >> 30)) & Self.countMask
+    }
+
+    static func output(_ counts: UInt64, _ highAtCount: (Int) -> Bool) -> LogicState {
+        var remaining = counts
+        var low = false
+        var high = false
+        while remaining != 0 {
+            let count = remaining.trailingZeroBitCount
+            if highAtCount(count) { high = true } else { low = true }
+            if low && high { return .undefined }
+            remaining &= remaining - 1
+        }
+        return PresettableCounterState.consensus(low: low, high: high)
     }
 }
 
@@ -66,16 +108,36 @@ final class CD4017: PoweredChip {
         inputs: [(14, "CLK"), (13, "CLOCK INHIBIT"), (15, "RESET")],
         outputs: Array(zip(CD4017.outputPins, (0...9).map { "Q\($0)" })) + [(12, "CARRY OUT")]
     )
+    private let decodedOutputs: [Pin]
+    private let carryOutput: Pin
+    private let clockInput: Pin
+    private let inhibitInput: Pin
+    private let resetInput: Pin
     private var sequence = DecodedDecadeState()
+
+    init() {
+        let physicalPins = pins
+        decodedOutputs = Self.outputPins.map { physicalPins[$0]! }
+        carryOutput = pins[12]!
+        clockInput = pins[14]!
+        inhibitInput = pins[13]!
+        resetInput = pins[15]!
+        clockInput.tracksClockProvenance = true
+        inhibitInput.tracksClockProvenance = true
+    }
 
     func powerDidFail() { sequence = DecodedDecadeState() }
 
     func evaluate() {
-        sequence.update(clock: pins[14]!.state, inhibit: pins[13]!.state, reset: pins[15]!.state)
-        for (digit, number) in Self.outputPins.enumerated() {
-            pins[number]!.drive(sequence.output { $0 == digit })
+        sequence.update(clock: clockInput,
+                        inhibit: inhibitInput, reset: resetInput.state)
+        let counts = sequence.possibleCounts
+        for (digit, output) in decodedOutputs.enumerated() {
+            let bit: UInt64 = 1 << digit
+            output.drive(counts & bit == 0 ? .low : counts == bit ? .high : .undefined)
         }
-        pins[12]!.drive(sequence.output { $0 < 5 })
+        let lowDecade: UInt64 = 0b11111
+        carryOutput.drive(counts & lowDecade == 0 ? .low : counts & ~lowDecade == 0 ? .high : .undefined)
     }
 }
 
@@ -91,18 +153,24 @@ final class CD4026: PoweredChip {
     )
     private var sequence = DecodedDecadeState()
 
+    init() {
+        pins[1]!.tracksClockProvenance = true
+        pins[2]!.tracksClockProvenance = true
+    }
+
     func powerDidFail() { sequence = DecodedDecadeState() }
 
     func evaluate() {
-        sequence.update(clock: pins[1]!.state, inhibit: pins[2]!.state, reset: pins[15]!.state)
+        sequence.update(clock: pins[1]!, inhibit: pins[2]!, reset: pins[15]!.state)
+        let counts = sequence.possibleCounts
         let enable = pins[3]!.state
         pins[4]!.drive(enable == .highImpedance ? .undefined : enable)
         for (number, segment) in zip(Self.segmentPins, "abcdefg") {
-            let decoded = sequence.output { Self.digits[$0].contains(segment) }
+            let decoded = DecodedDecadeState.output(counts) { Self.digits[$0].contains(segment) }
             pins[number]!.drive(and(enable, decoded))
         }
-        pins[14]!.drive(sequence.output { Self.digits[$0].contains("c") })
-        pins[5]!.drive(sequence.output { $0 < 5 })
+        pins[14]!.drive(DecodedDecadeState.output(counts) { Self.digits[$0].contains("c") })
+        pins[5]!.drive(DecodedDecadeState.output(counts) { $0 < 5 })
     }
 }
 
@@ -324,50 +392,115 @@ enum DualCounterKind: String, CaseIterable {
     var modulus: Int { self == .bcd ? 10 : 16 }
 }
 
+// Four 16-bit lanes, indexed by (clock << 1) | enable. The BCD
+// domain uses only the first ten bits in each lane.
 private struct DualCounterSequence {
-    let modulus: Int
-    private var candidates: Set<Int>
-    private var previousClock: LogicState = .undefined
-    private var previousEnable: LogicState = .undefined
+    let domain: UInt64
+    let terminal: Int
+    private var rows: UInt64
+    private var previousClock: SharedClockSampleID?
+    private var previousEnable: SharedClockSampleID?
+    private var seeded = false
 
     init(modulus: Int) {
-        self.modulus = modulus
-        candidates = Set(0..<modulus)
+        domain = (1 << modulus) - 1
+        terminal = modulus - 1
+        rows = domain
     }
 
-    mutating func update(clock: LogicState, enable: LogicState, reset: LogicState) {
-        defer {
-            previousClock = clock
-            previousEnable = enable
-        }
-
-        if reset == .high {
-            candidates = [0]
-            return
-        }
-
-        // SCHS076D: qualify the physical edge using the other resolved pin.
-        // A sample with both pins changing leaves edge ordering to Phase 5.
-        var countAllowed: [Bool] = [false]
-        if previousClock == .low && clock == .high && previousEnable == enable {
-            countAllowed = PresettableCounterState.possibilities(enable)
-        } else if previousEnable == .high && enable == .low && previousClock == clock {
-            countAllowed = PresettableCounterState.possibilities(clock.inverted)
-        }
-
-        if countAllowed.contains(true) {
-            let advanced = Set(candidates.map { ($0 + 1) % modulus })
-            candidates = countAllowed.contains(false) ? candidates.union(advanced) : advanced
-        }
-        if reset != .low { candidates.insert(0) }
+    mutating func invalidate() {
+        rows = domain
+        previousClock = nil
+        previousEnable = nil
+        seeded = false
     }
 
-    func bit(_ bit: Int) -> LogicState {
-        let mask = 1 << bit
-        return PresettableCounterState.consensus(
-            low: candidates.contains { $0 & mask == 0 },
-            high: candidates.contains { $0 & mask != 0 }
-        )
+    mutating func update(clock: Pin, enable: Pin, reset: LogicState) {
+        let clockMask = Self.levelMask(clock.state)
+        let enableMask = Self.levelMask(enable.state)
+        // A definite resolved level has only one realization.
+        let clockID = clockMask == 3 ? clock.sampleDirectClockInput().id : nil
+        let enableID = enableMask == 3 ? enable.sampleDirectClockInput().id : nil
+        let hadHistory = seeded
+        let newClock = clockID == nil || previousClock != clockID
+        let newEnable = enableID == nil || previousEnable != enableID
+        previousClock = clockID
+        previousEnable = enableID
+        seeded = true
+
+        if clockMask != 3 && enableMask != 3 {
+            let pair = (clockMask == 2 ? 2 : 0) + (enableMask == 2 ? 1 : 0)
+            let shift = pair * 16
+            if rows & ~(domain << shift) == 0 {
+                if reset == .high { rows = 1 << shift }
+                if reset != .low { rows |= 1 << shift }
+                return
+            }
+        }
+
+        let tied = clockID != nil && clockID == enableID
+        var next: UInt64 = 0
+        var remaining = rows
+        while remaining != 0 {
+            let from = remaining.trailingZeroBitCount / 16
+            let shift = from * 16
+            let counts = (remaining >> shift) & domain
+            remaining &= ~(domain << shift)
+            let clocks = newClock ? clockMask : 1 << (from >> 1)
+            let enables = newEnable ? enableMask : 1 << (from & 1)
+            for c in 0...1 where clocks & (1 << c) != 0 {
+                for e in 0...1 where enables & (1 << e) != 0 && (!tied || c == e) {
+                    let to = (c << 1) | e
+                    // From LOW/HIGH, only one realized input may change.
+                    let advances = hadHistory && from == 1 && (to == 3 || to == 0)
+                    var updated = advances ? ((counts << 1) & domain) | (counts >> terminal) : counts
+                    if reset == .high { updated = 1 }
+                    if reset != .low { updated |= 1 }
+                    next |= updated << (to * 16)
+                }
+            }
+        }
+        rows = next
+    }
+
+    private static func levelMask(_ level: LogicState) -> Int {
+        switch level {
+        case .low: 1
+        case .high: 2
+        case .undefined, .highImpedance: 3
+        }
+    }
+
+    var possibleCounts: UInt64 {
+        (rows | (rows >> 16) | (rows >> 32) | (rows >> 48)) & domain
+    }
+}
+
+private struct DualCounterHalf {
+    private static let highMasks: [UInt64] = [0xAAAA, 0xCCCC, 0xF0F0, 0xFF00]
+    let clock: Pin
+    let enable: Pin
+    let reset: Pin
+    let outputs: [Pin]
+    var sequence: DualCounterSequence
+
+    init(pins: [Int: Pin], offset: Int, modulus: Int) {
+        clock = pins[1 + offset]!
+        enable = pins[2 + offset]!
+        reset = pins[7 + offset]!
+        outputs = (3...6).map { pins[$0 + offset]! }
+        sequence = DualCounterSequence(modulus: modulus)
+        clock.tracksClockProvenance = true
+        enable.tracksClockProvenance = true
+    }
+
+    mutating func evaluate() {
+        sequence.update(clock: clock, enable: enable, reset: reset.state)
+        let counts = sequence.possibleCounts
+        for (index, output) in outputs.enumerated() {
+            let mask = Self.highMasks[index]
+            output.drive(counts & mask == 0 ? .low : counts & ~mask == 0 ? .high : .undefined)
+        }
     }
 }
 
@@ -375,34 +508,31 @@ final class DualCounter: PoweredChip {
     let kind: DualCounterKind
     let supplyPins = (vdd: 16, vss: 8)
     let pins: [Int: Pin]
-    private var sequences: [DualCounterSequence]
+    private var a: DualCounterHalf
+    private var b: DualCounterHalf
 
     init(_ kind: DualCounterKind) {
         self.kind = kind
-        sequences = Array(repeating: DualCounterSequence(modulus: kind.modulus), count: 2)
-        pins = counterPins(
+        let pins = counterPins(
             inputs: [(1, "CLK A"), (2, "ENABLE A"), (7, "RESET A"),
                      (9, "CLK B"), (10, "ENABLE B"), (15, "RESET B")],
             outputs: (0..<2).flatMap { unit in
                 (0..<4).map { (3 + unit * 8 + $0, "Q\($0 + 1)") }
             }
         )
+        self.pins = pins
+        a = DualCounterHalf(pins: pins, offset: 0, modulus: kind.modulus)
+        b = DualCounterHalf(pins: pins, offset: 8, modulus: kind.modulus)
     }
 
     func powerDidFail() {
-        for index in sequences.indices { sequences[index] = DualCounterSequence(modulus: kind.modulus) }
+        a.sequence.invalidate()
+        b.sequence.invalidate()
     }
 
     func evaluate() {
-        for unit in sequences.indices {
-            let offset = unit * 8
-            sequences[unit].update(
-                clock: pins[1 + offset]!.state,
-                enable: pins[2 + offset]!.state,
-                reset: pins[7 + offset]!.state
-            )
-            for bit in 0..<4 { pins[3 + offset + bit]!.drive(sequences[unit].bit(bit)) }
-        }
+        a.evaluate()
+        b.evaluate()
     }
 }
 

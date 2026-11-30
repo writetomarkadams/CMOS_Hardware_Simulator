@@ -3110,3 +3110,387 @@ Development roadmap:
 Prioritize improvements that can proceed independently of the deferred
 lifecycle work. Record dependencies on that work and preserve its established
 continuity, consumption and correlation requirements.
+
+## Phase 5D.1 gated-clock and ripple-counter audit on 30 November 2026
+
+WORK main began clean at e37238a1a2c6f7ff3f977bd85182c27cb189077d.
+Local and live GitHub main matched. Fresh native ARM64 Debug passed
+333 tests in 58 suites and 642 executions with zero failures or skips.
+All 333 test identities and 427 parameterized argument identities
+matched. Five disposable fixture tests passed with four power and
+registration-order cases each.
+
+The wired fixtures confirmed definite CD4017/CD4026 decade carries,
+CD4026 display blanking while counting, CD4518/CD4520 independent halves
+and Q4-to-ENABLE ripple, and the SN74LS90/92/93 standard and independent
+sections. LS90 biquinary wiring and the ideal Clock Source → LS90 →
+CD4511 → MAN74A sequence passed. The latter is a logic-model result.
+TI's LS HIGH output limit and CD4511B HIGH input threshold do not
+guarantee a direct hardware interface. CD4017 carry reached the next
+stage on a subsequent settling pass in both registration orders.
+
+Confirmed receiver-local defects are missed forced and possible edges
+through X/Z in all three families. A tracked shadow observer on the
+CD4017 clock island distinguished new same-symbol publications from
+repeated settling while the target counter remained at zero. For the
+directed simultaneous clock/gate witness, the model held at zero when
+both transitions arrived in one settle. The separately settled orders
+counted once for CD4017 and both dual counter variants. Observed boundary
+behavior is distinct from physical setup, hold and propagation timing.
+
+Proceed in the existing order when authorized. Use Phase 5B observation
+and history mechanisms for receiver-local fixes in 5D.2 CD4017/CD4026,
+5D.3 CD4518/CD4520 and 5D.4 SN74LS90/92/93. Retain both realized
+predecessor bits where either pin can clock the device, and preserve
+both asynchronous control priority and definite ripple. Use 5D.5 for
+integration, regression and matched performance. Phase 5E owns source
+scheduling policy and Phase 6 owns general convergence. Exact historical
+correlation across devices and delayed publication provenance remain
+Phase 5C dependencies. Local X/Z edge fixes can proceed independently.
+
+Manufacturer references, fixture source, oracle, traces and result
+bundles are retained under `work/phase5d1` in the 29 November Codex
+workspace. Only this status update is in the canonical worktree.
+
+## Phase 5D.2 CD4017/CD4026 correlated gated-clock history
+
+The CD4017BE and CD4026BE PDIP-16 models use the TI pin diagrams
+and timing references. For CD4017B, see SCHS027C (February 2004),
+pp. 1–2, the INHIBIT clocking footnote and Fig. 2. For CD4026B,
+see SCHS031B (July 2003), pp. 1 and 3, Figs. 1 and 3, for clocking,
+carry and display behaviour.
+[TI CD4017B](https://www.ti.com/lit/ds/symlink/cd4017b.pdf) ·
+[TI CD4026B](https://www.ti.com/lit/ds/symlink/cd4026b.pdf)
+
+The binary model counts on rising CLOCK with INHIBIT held LOW or
+falling INHIBIT with CLOCK held HIGH. RESET HIGH asynchronously
+selects zero. Carry is HIGH at counts 0–4 and rises at 9→0.
+CD4017 drives one decoded output HIGH. CD4026 gates its digit
+segments with DE IN and retains DE OUT and ungated segment c.
+X/Z represent feasible binary input levels in ChipSim. Treating
+a realized two-bit change as hold preserves the existing simulator
+boundary policy pending Phase 5E. These conventions do not
+describe physical timing or open-pin voltages.
+
+Each device holds one bitmap with four ten-bit lanes for the
+realized CLOCK/INHIBIT pair and whole counts. Before the first
+samples after startup or power invalidation, history is explicitly
+unseeded. Both pins use the existing shared electrical observation
+identity and provenance, with the standalone adapter for direct
+evaluation. A new X/Z can branch. A pin whose sample ID did not
+change retains its realized predecessor. A pair on the same
+observed electrical island uses one realization inside the device.
+The bitmap exactly deduplicates at most 40 valid-history states.
+No clock history grows with run time.
+
+A definite edge rotates one ten-bit lane without allocating
+candidates. Stable clock observations with RESET LOW return
+immediately. RESET can update the count within each occupied lane
+without replaying its edge. Output consensus projects the count
+lanes once per device evaluation. This is a bounded receiver-local
+model. Cross-device historical correlation and causal same-symbol
+publication by uncertain derived sources remain deferred.
+
+The checkpoint baseline passed 333 tests in 58 suites and 642
+native ARM64 Debug executions. The candidate passed 334 tests
+in 58 suites and 646 executions, both with zero failures or skips.
+All 333 baseline test identities and 427 argument identities remain.
+The previous clock/inhibit test retained its identity and now
+expects branch convergence after inhibit resolves LOW. Added
+cases cover both inputs through forced and possible X/Z edges,
+unchanged settles, relevant new publications, unrelated activity,
+masked weak-driver changes and segment consensus. The standard
+Release app build passed. Phase 5D.1 reference witnesses remain in
+`work/phase5d1`, with this verification under `work/phase5d2`.
+
+## Phase 5D.2 verification closure
+
+| Acceptance check | Result | Evidence |
+|---|---|---|
+| Datasheet verification | PASS | TI SCHS027C and SCHS031B pin, clock/inhibit, reset, output, carry and display references recorded above and in the closure report. |
+| Independent oracle and state bounds | PASS | 2,560 exhaustive transitions per device and two 4,096-boundary tuple traces with output consensus checks. High-water 40 independent or 20 tied rows. State size 65 bytes, stride 72, with inline bitmap. |
+| Simultaneous input policy | PASS | Two realized bits changing at one boundary hold. Separately observed changes retain their individual edge semantics. Source ordering stays with 5E. Physical setup, hold and propagation are outside the ideal logic model. |
+| Wired acceptance | PASS | CD4017 decoded and CD4026 MAN74A cascades through 00–99 and rollover in both power modes and registration orders. Carry, inhibit clocking, display blanking/restoration, DE OUT and ungated c verified. |
+| Electrical observation integrity | PASS | Contention, weak-pull recovery, masked changes, repeated settles, relevant X/Z publications, direct/derived clocks, equivalent rebuild and live stream replacement. |
+| Power lifecycle | PASS | Explicit supply loss and restoration, initial seeding, reset recovery and Automatic Power bypass. |
+| Matched performance | FAIL | Release CD4017 definite median +63.54% to +65.20%, wired +17.34% to +20.86%, repeated in both execution orders. Debug equivalent paths stayed within the 5% slowdown limit. CD4026 and CD4060 reference passed. Uncertain runs process newly retained feasible branches, so those timings compare different semantics. |
+| Full ARM64 Debug regression | PASS | 334 tests, 58 suites, 646 executions, zero failures/skips. All 333 baseline tests and 427 argument identities retained. |
+| Standard Release build | PASS | ARM64 and x86_64 application slices. |
+| Source integrity | PASS | All other simulation source and deferred Phase 5C code match the checkpoint, including the unchanged CD4516, CD4029 and CD4518/CD4520 sections in AdditionalCounters.swift. No shared infrastructure edits. |
+| Remaining limitations | DEFERRED | Cross-device historical correlation and delayed publication provenance (5C), source-ordering semantics (5E), and causal same-symbol publication from uncertain derived sources. Physical analogue timing remains outside this phase. |
+
+Phase 5D.2 passes correctness checks. Formal acceptance remains open
+on the reproducible Release CD4017 regression. The implementation and
+existing tests were preserved without optimisation. Oracle fixtures,
+raw trials, throughput, range, investigation and native result bundles
+are under `work/phase5d2/verification-closure`. The checkpoint remains
+`e37238a1a2c6f7ff3f977bd85182c27cb189077d` with uncommitted work.
+
+## Phase 5D.2a gated-clock performance acceptance
+
+Native Release profiling and optimized disassembly located the regression
+in clock-sample acquisition and identity handling in the decade history,
+with additional electrical capture in the wired path. CD4026 had more
+segment-decoding and projection work to save, which offset that shared
+overhead. Pin caching, direct output mask projection and their combination
+were measured separately. Output changes alone failed the 5% target.
+
+The accepted path caches CD4017's physical pins and projects decoded and
+carry outputs directly from the count mask. The shared receiver-local
+state reads definite binary inputs directly and consumes sample identity
+for X/Z. Repeated definite observations can update reset in the occupied
+lane. All transitions retain the common rule and all output drives.
+Electrical capture, provenance distribution and scheduling are unchanged.
+CD4026 uses the observation path with its existing output semantics.
+
+| Matched Release workload | Optimized vs checkpoint | Optimized vs original 5D.2 |
+|---|---:|---:|
+| CD4017 definite | 26.97–27.90% faster | 55.26–55.92% faster |
+| CD4017 wired | 2.72–3.83% slower | 14.16–16.01% faster |
+| CD4026 definite | 35.86–36.57% faster | 24.92–25.02% faster |
+| CD4026 wired | 8.42–9.60% faster | 5.50–6.53% faster |
+| CD4060 reference | within 0.43% | within 4.11% |
+
+All equivalent Debug and Release workloads met the 5% checkpoint
+tolerance. Uncertain CD4017 and CD4026 improved relative to the
+original 5D.2 candidate while retaining feasible states lost at the
+checkpoint. No further optimisation was performed.
+
+The independent oracle passed 2,560 transitions per chip and both
+4,096-boundary traces. The bitmap reached 40 independent and 20 tied
+rows and uses 66 bytes with a 72-byte stride. Wired 00–99, rollover,
+both power modes and registration orders, power and observation
+fixtures passed. Native ARM64 Debug passed 334 tests, 58 suites and
+646 executions with zero failures or skips. All 334 test identities
+and 431 parameterized argument identities matched. Standard Release
+built both architectures. Unrelated models and deferred Phase 5C
+sources are byte-identical.
+
+Phase 5D.2 meets the criteria for formal acceptance. Evidence is in
+`work/phase5d2a` in the 29 November Codex workspace. WORK main and
+origin/main remain at `e37238a1a2c6f7ff3f977bd85182c27cb189077d`.
+Changes remain uncommitted. Phase 5D.3 has not started.
+
+## Phase 5D.3 CD4518/CD4520 gated-clock histories
+
+WORK starts from the accepted uncommitted Phase 5D.2a working state
+at e37238a1a2c6f7ff3f977bd85182c27cb189077d. Each half now stores whole-
+count candidates correlated with realized CLOCK and ENABLE in an
+inline bitmap. It compares observation identity for X/Z and uses the
+resolved value directly for definite levels. Q outputs are projected
+by consensus from whole counts with fixed physical pin references.
+The two halves retain independent histories and shared supply
+validation. The accepted decade hot path and clock distribution
+remain byte-identical.
+
+| Acceptance check | Result | Evidence |
+|---|---|---|
+| Datasheet verification | PASS | TI CD4518BE/CD4520BE PDIP-16, SCHS076D (March 2004), pin diagram, truth table and recommended clock/enable pulse widths. |
+| Exact receiver-local oracle | PASS | 2,560 BCD and 4,096 binary cases per half, with 4,096-boundary traces for independent and tied inputs. Exact tuples, validity and every Q bit matched. |
+| Bounds and storage | PASS | 40/64 independent, 20/32 tied. History 82 bytes, stride 88. Complete half 114 bytes, stride 120. Package 288 bytes before referenced storage. |
+| Edge, reset and power policy | PASS | Forced/possible X/Z edges, two-realized-input hold, separately observed edges, asynchronous reset priority, no replay on reset release, shared explicit supply invalidation and initial reseeding. |
+| Wired acceptance | PASS | BCD 00–99, binary 0–255, rollover inside and across packages, both power modes and registration orders, CD4511/MAN74A sequence. |
+| Electrical observation integrity | PASS | Direct and derived edges, contention, pulls, independent halves, same-symbol X/Z, repeated settles, tied inputs and equivalent/live stream rebuilding. |
+| Matched performance | FAIL | Release standalone BCD ripple +7.07–9.38%, binary +6.45–9.68%, confirmed by a repeat. Isolated definite and display workloads met 5%. Capture diagnostic attributed comparable extra cost to tracking the new electrical islands. |
+| Reference performance | PASS | CD4026/CD4060 within tolerance. One CD4017 wired order showed +7.21%, with −1.05% in reverse. Both repeat orders were within tolerance. |
+| Native ARM64 regression | PASS | 336 tests, 58 suites, 654 executions, zero failures/skips. All 334 accepted test and 431 argument identities preserved. |
+| Standard Release app | PASS | ARM64 and Intel slices. |
+| Source integrity | PASS | Other models and deferred Phase 5C sources byte-identical. No scheduler or shared infrastructure changes. |
+| Remaining limitations | DEFERRED | Exact cross-device historical dependency and delayed publication provenance (5C), source ordering (5E), physical timing outside the ideal model. |
+
+[TI CD4518B/CD4520B datasheet](https://www.ti.com/lit/ds/symlink/cd4518b.pdf).
+The binary ripple circuit uses Q4 into ENABLE with CLOCK LOW. At 5 V
+and 25 °C TI's recommended minimum CLOCK and ENABLE pulse widths are
+200 ns and 400 ns. These are physical conditions outside the simulated
+boundary semantics.
+
+Correctness checks pass. Formal performance acceptance remains open
+on the Release ripple overhead. The diagnostic disabled observation
+tracking only in a disposable definite fixture. Production retains
+the tracking required for X/Z publication identity. Evidence is in
+`work/phase5d3` in the 29 November Codex workspace. The intended
+local changes remain uncommitted. Phase 5D.4 has not started.
+
+## Phase 5D.3a ripple observation performance investigation
+
+The exact accepted Phase 5D.2a and current Phase 5D.3 source snapshots
+and SHA-256 manifests are retained under `work/phase5d3a`. Matched
+native ARM64 Debug and Release used all thirteen existing workloads,
+one warm-up and five measured trials, in both orders for both
+references and the contiguous-island experiment.
+
+| Acceptance check | Result | Evidence |
+|---|---|---|
+| Capture attribution | PASS | Native profiles and the definite-only diagnostic located comparable overhead in iterating and capturing tracked islands each settling pass. Bind-time collection work is outside ordinary capture. |
+| Controlled changes | PASS | Screened a contiguous list and a provenance-free early return independently. Neither materially improved the full circuit. The contiguous list increased isolated equivalent-rebind cost. |
+| Release ripple tolerance | FAIL | Retained BCD +10.07–11.67% and binary +9.57–11.74% vs accepted 5D.2a. Contiguous experiment BCD +7.49–12.26% and binary +7.71–10.14%. |
+| Exact oracle and electrical fixtures | PASS | Both implementations preserve exact tuples and outputs with 40/64 independent and 20/32 tied rows. The experiment's focused rebuild, retirement and new X/Z publication test also passed. |
+| Wired acceptance | PASS | BCD 00–99 and binary 0–255 with rollover, both wiring arrangements, power modes and registration orders, CD4511/MAN74A and all existing observation fixtures. |
+| Native ARM64 regression | PASS | Retained source 336 tests, 58 suites, 654 executions, zero failures/skips. All 336 test and 439 argument identities preserved. Experimental shared capture passed 337 tests with its focused fixture. |
+| Universal Release | PASS | Both retained and experimental applications built ARM64 and Intel slices. |
+| Source integrity | PASS | All original production and test sources retained, including shared clock capture and deferred Phase 5C lifecycle. Only this status entry was added during closure. |
+| Further optimisation | DEFERRED | The tested constant-factor changes did not recover the required throughput. Further work on how often capture runs or how it is scheduled falls outside this focused investigation. |
+
+The retained Release CD4518 display measured +6.37–6.46% in this
+repeat, compared with +2.58–4.36% in Phase 5D.3. Exact output
+checks passed. Both standalone ripple slowdowns are repeatable.
+The experimental code and focused test remain outside the canonical
+tree. The production sampler still tracks every required island and
+preserves electrical sample identity. Formal Phase 5D.3 performance
+acceptance remains open.
+
+Local and live remote main remain at
+`e37238a1a2c6f7ff3f977bd85182c27cb189077d`. Prior intended Phase 5D
+changes are uncommitted. Phase 5D.4 has not started.
+
+The unchanged CD4017 wired reference ranged from +2.93% to +6.79%
+across Release orders. That exceedance was specific to one order,
+as in the initial 5D.3 measurements, and both orders passed in the
+5D.3 targeted repeat. The raw trials preserve the variance.
+
+## Phase 5D.3 owner acceptance and Phase 5D.4 TTL histories
+
+The owner accepted Phase 5D.3, with the documented Release exceptions
+relative to Phase 5D.2a: CD4518 ripple +10.07–11.67%, CD4520 ripple
++9.57–11.74% and CD4518 display +6.37–6.46% in the latest repeat.
+The verified implementation and 5D.3a experiments are retained.
+Observation capture performance will be revisited collectively in
+Phase 5D.5. The 5% tolerance for new regressions remains in force.
+
+Phase 5D.4 uses four 16-bit clock lanes for whole-package TTL state.
+Falling CKA swaps A bits and falling CKB rotates B pairs. Simultaneous
+realized falls advance both independent sections. Tied inputs use one
+realized bit. Reset and set-to-nine preserve priority and consume the
+clock observation. Output masks preserve the non-contiguous LS92
+encoding. Existing electrical sample capture and other models are
+byte-identical to the accepted Phase 5D.3 working source.
+
+| Acceptance check | Result | Evidence |
+|---|---|---|
+| Manufacturer verification | PASS | TI SDLS940A, March 1988, pp. 1–4 and 8–10, pin and control tables, standard and biquinary sequences, LS supply and thresholds. |
+| Exact tuple oracle and bounds | PASS | 640/768/1,024 clock cases plus all four-state control combinations and 4,096-boundary traces per device and topology. Exact rows and outputs, 40/48/64 independent and 20/24/32 tied. |
+| Observation and power lifecycle | PASS | Forced and possible X/Z falls, same-symbol capture, contention, masked weak sources, weak recovery, repeated settle, independent and tied clocks, rebuild and live replacement, reset/preset and invalidation. |
+| Wired acceptance | PASS | All standard sequences and LS90 biquinary QA, two-package rollover, LS90/CD4511/MAN74A, both power modes and both registration orders. |
+| Matched TTL performance | FAIL | Release wired regressions persist, including LS90 +6.58–7.19% in the repeat. LS92, LS93 and binary cascade exceedances also recur. Isolated definite Release and Debug wired satisfy the target. |
+| Reference performance | PASS | Release rerun kept all CMOS/reference variants within 5% of the Phase 5D.3 working baseline in both orders. Source is unchanged. |
+| Regression and universal Release | PASS | Native ARM64 Debug 337 tests, 58 suites, 660 executions, zero failures/skips. All 336 prior test and 439 argument identities retained. Universal Release built. |
+| Source integrity | PASS | Only the TTL model, its regression file and status documentation changed in this phase. Other models, scheduler, deferred Phase 5C and shared observation infrastructure match byte for byte. |
+| Remaining limitations | DEFERRED | Exact history across derived signals and packages (5C), source ordering (5E), observation cost (5D.5), and physical TTL timing and voltages outside this ideal model. |
+
+[TI SN74LS counter datasheet](https://www.ti.com/lit/ds/symlink/sn74ls90.pdf).
+The model retains ideal logic compatibility in the display fixture.
+A real LS output cannot guarantee CD4511B's HIGH input threshold at 5 V.
+
+A definite-only diagnostic found 8.20–12.29% extra wired capture cost
+with tracking enabled. Production retains the tracking required for
+uncertain observations. Correctness passes. Formal Phase 5D.4
+performance acceptance remains open. Raw timing, snapshots,
+profiles, oracles and result bundles are under `work/phase5d4`.
+The checkpoint remains e37238a1a2c6f7ff3f977bd85182c27cb189077d and
+changes remain uncommitted. Phase 5D.5 awaits instruction.
+
+## Phase 5D.5 collective integration and electrical observation performance
+
+The exact working source at e37238a1a2c6f7ff3f977bd85182c27cb189077d
+was snapshotted and hashed. Native ARM64 Debug passed 337 tests,
+58 suites and 660 executions with no failures or skips. All 337
+test and 445 parameterized argument identities matched. Universal
+Release built both architectures.
+
+| Acceptance check | Result | Evidence |
+|---|---|---|
+| Historical evidence and attribution | PASS | Each comparison retains its original baseline. Scaled instrumentation confirmed one capture visit per tracked island per pass, including unchanged islands, with no duplicate visit for shared receivers. |
+| Shared optimization | FAIL | Separate no-return capture and immutable reference island experiments did not establish meaningful wired improvement. Neither was adopted. |
+| Electrical observation and existing receiver semantics | PASS | Phase 5B, Phase 5C shared and foundation tests, independent tuple oracles and experimental observation-trace checks passed. |
+| Wired integration | PASS | Decimal and binary rollover, LS92 sequence, LS90 biquinary and display, both display types, power and registration orders, preset/reset and mixed non-coincident clocks. |
+| One-second reference clock | PASS | Delivered each of 65,536 scheduled events. Release two-display Workbench 1.337× real time and 1.327× with scope. The larger fixture was 0.579×. Engine-only ratios were 1.328× and 0.567× for the corresponding unscoped fixtures. |
+| Larger real-time target | FAIL | The tested larger circuit was below real time. The smaller fixture does not establish six-digit real-time capability. |
+| Matched performance and source integrity | PASS | Current code retained byte-identically. Measured 22 workloads in both native modes and orders for the no-return experiment, plus the historical Release rerun. Other models, scheduler, UI, archive and deferred Phase 5C remain unchanged. |
+| Calibrated allocation and rendering measurement | NOT VERIFIED | Source allocation paths and sampled ARC were reviewed. No allocator census, process memory peak or rendered UI timing was measured. |
+| Phase 5D.4 performance closure | FAIL | Above-5% TTL exceedances remain open. The latest repeats show order sensitivity. Raw comparisons and complete ranges are retained; no additional exception is approved. |
+| Deferred architecture | DEFERRED | Exact historical dependency remains 5C. Simultaneous source ordering remains 5E. Broader capture/dirty-state and convergence investigation remains Phase 6. |
+
+5D.2 remains accepted. 5D.3 retains the owner's approved Release
+exceptions against 5D.2a. 5D.4 remains correct with timing acceptance
+open. The original/repeat Release pairs against accepted 5D.3 were
+LS90 standard +7.60/+3.67% and +6.58/+7.19%, LS92 +5.29/+6.23% and
++3.97/+7.35%, LS93 +10.26/+5.28% and +4.65/+8.22%, and LS93 cascade
++5.93/+6.33% and +0.85/+6.25%. LS90 biquinary and decimal cascade
+had order-specific exceedances. The newer historical rerun also
+varied by order. All six workloads are tabulated with the actual
+reference in `work/phase5d5`.
+
+The confirmed bottleneck is whole-island capture and evaluation
+during settling, including repeated stable passes. In Phase 6,
+measure dependency dirtiness before changing execution. Treat
+winning-driver publication, DC resolution, topology and power as
+distinct causes and compare exact observation traces against the
+existing whole-pass engine. No engine redesign was undertaken here.
+
+Functional integration supports a read-only Phase 5E audit when
+authorized. Formal timing closure remains for owner review.
+Evidence, including raw trials, traces, source hashes and native
+result bundles, is in `work/phase5d5`. Only this status entry changed.
+Local and live remote main retain the same Git checkpoint. Existing
+Phase 5D changes remain uncommitted.
+
+## Phase 5E.1 simultaneous clock scheduling audit
+
+Native ARM64 Debug passed 337 tests, 58 suites and 660 executions
+with zero failures or skips. All 337 test identities and 445
+parameterized argument identities matched. Universal Release built
+arm64 and x86_64. Canonical WORK and live GitHub main remain at
+e37238a1a2c6f7ff3f977bd85182c27cb189077d. All prior Phase 5D changes
+and timing decisions remain intact.
+
+| Investigation | Result | Evidence |
+|---|---|---|
+| Source and previous evidence review | PASS | Clock, RC, shared samples and derived passes traced from current source. Read Phase 5B, 5C and 5D retained findings. |
+| Standalone Phase 5A report | NOT VERIFIED | The standalone document was not located. Its scheduler findings were independently revalidated. |
+| Independent source events and controls | FAIL | Workbench settles individual tied source edges in arm order. Changing arm order changes final counts, including paired CD4017 and CD4518 witnesses with source placement fixed. Both power and receiver orders reproduced the results. |
+| Independent transition reference | PASS | 36 device/control cases matched the serial reference rules in both orders and power modes. The paired gating fixture verifies combined, equal-but-serial and distinct boundaries. |
+| Derived ripple and carry | PASS | CD4017 rollover trace uses three causal passes at one timestamp and advances the follower once. Established common-clock and ripple fixtures pass, including the repeated CD4516/CD4029 full rollover. |
+| Horizon, budget and pause | FAIL | A second edge due exactly at the horizon remains pending on identical repeated calls with clock-behind false. Both count and injected wall budgets can split a tie. Pending events resumed on a later horizon in the exercised cases. |
+| Frequency edits and active rewiring | FAIL | Manual frequency metadata edits leave the current arm unchanged. An actual wire edit at wall 0.75 s advanced the frontier past a pending 0.5 s edge, then processed it at 0.75 s. Stop/rearm and service suspension have distinct semantics. |
+| Timestamp equality | FAIL | At 2 and 49 Hz, mathematical coincidence at 0.5 s compares as 0.5 and 0.49999999999999994. A genuinely different event can be equally close. |
+| NE555 interaction | PASS | Exact astable/periodic coincidence settled timer first, with two separate scope states. Two RC networks, a triggered monostable and coincident reset were traced. |
+| General simultaneous RC contract | DEFERRED | Separate work after periodic staging, with numeric boundary and control precedence evidence. |
+| Scope and scaling | PASS | Scope retains changed equal-time samples. Sixteen coincident sources made 2,048 settles at 128 timestamps in Release. Scopes were disabled in the scaling runs and measured separately in trace fixtures. |
+| Production source integrity | PASS | No scheduler, Workbench, receiver, scope or Phase 5C lifecycle source changes. Only this status entry changes. |
+
+Recommend defining logical time and source arm/edge identity in 5E.2,
+then implementing independent periodic grouping and inclusive
+frontier/budget policy together. Keep derived passes distinct.
+Audit RC participation and scope semantics in subsequent stages.
+No arbitrary time tolerance is proposed. The independent traces,
+snapshot manifest, reference predictions, baseline bundles and
+staged roadmap are in `work/phase5e1`. Existing Phase 5D edits
+remain uncommitted. Phase 5E.2 awaits instruction.
+
+## Phase 5E.2 — Logical time and source event identity
+
+Checkpoint `e37238a1a2c6f7ff3f977bd85182c27cb189077d`. Local HEAD and upstream matched the live remote. The Phase 5D working changes were preserved. Evidence and reproducible harnesses are retained in `work/phase5e2/` in the Codex workspace. Start with `REPORT.md`, `baseline.sha256` and `foundation.sha256`.
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Isolated exact logical time | PASS | Reduced rational time with checked full-width arithmetic, exact rate input and explicit overflow. At 0.5 s the 2 Hz and 49 Hz events coincide. Distinct near-neighbours remain ordered. |
+| Source identity and arm lifecycle | PASS | Immutable source/generation/index identity. Cursor rejects duplicate, foreign and retired events. Failed rearm preserves the current event. Terminal index and generation cannot wrap. |
+| Independent numerical reference | PASS | 76,115 Python Fraction checks, including 65,536 crystal deadlines, 68,610 total deadlines and 1,537 expected overflow rejections. |
+| Release foundation benchmark | PASS | Native ARM64, one warm-up and five measured trials. Median 7.697 ms for 65,536 mixed deadline constructions and 3.198 ms for crystal generation and consumption. Raw timings, ranges, throughput and storage are in `benchmark/`. |
+| Native ARM64 Debug regression | PASS | 342 tests, 59 suites, 665 executions, zero failures or skips. All 337 original tests and all 445 argument identities preserved. |
+| Standard universal Release build | PASS | ARM64 and x86_64 slices verified. |
+| Source integrity | PASS | The existing scheduler, component models, Phase 5C and Phase 5D sources match the entry snapshot. Only the foundation, its tests and this status entry were added. |
+| Workbench integration and actual throughput | DEFERRED | Establish a single authority for the processed frontier and explicit due-at-equality and edit ordering. Preserve pending deadlines across service pauses and equivalent rebuilds. |
+| Configured-rate adapter and NE555 compatibility | DEFERRED | Existing saved Double rates and NE555 thresholds retain current semantics. Define explicit conversion and cross-domain ordering before use. |
+
+Exact rate input accepts positive reduced ratios with numerator up to 9,000,000,000 and denominator up to 1,000,000,000, within 1 nHz to 1 GHz. Exact decimal input allows up to nine fractional digits subject to those bounds. UInt64 whole seconds, fractions and indices bound the timeline. Incompatible rational denominators or exhausted counters return explicit errors. Double presentation can collapse distinct deadlines and cannot decide scheduling equality.
+
+Resume by defining the Phase 5E.3 processed-time ownership and edit barrier against the Phase 5E.1 witnesses. Keep wall time, requested horizon, processed frontier and pending logical deadlines separate. Carry forward the Phase 5E.2 oracle and baseline identities. Phase 5E.3 has not started.
+
+## Phase 5D and Phase 5E.2 checkpoint
+
+The owner authorized publication of the accepted counter implementations, their regression tests, and the isolated logical-time foundation. The Phase 5D.3 Release exceptions remain in effect. Phase 5D.4 timing acceptance and the Phase 5D.5 larger real-time target remain open. Phase 5C lifecycle work remains deferred. The Phase 5E.2 verification above is the restart baseline.
+
+**Next development task: Phase 5E.3 — Simultaneous periodic event grouping, processed-time ownership and edit barriers.**
+
+Phase 5E.3 has not started.

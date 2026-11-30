@@ -137,7 +137,7 @@ struct DualCounterUncertaintyTests {
         try c.drive(opposing, .high)
         #expect(c.chip.pins[2]!.state == .undefined)
         try c.pulse(0)
-        c.expect([1, 2], unit: 0)
+        c.expect([2], unit: 0)
         c.enables[0].drive(.highImpedance)
         opposing.drive(.highImpedance)
         try c.drive(pull, .highImpedance)
@@ -145,37 +145,36 @@ struct DualCounterUncertaintyTests {
         try c.drive(c.clocks[0], .high)
         for _ in 0..<3 {
             try c.settle()
-            c.expect([1, 2, 3], unit: 0)
+            c.expect([2, 3], unit: 0)
         }
         try c.drive(c.enables[0], .high)
-        c.expect([1, 2, 3], unit: 0)
+        c.expect([2, 3], unit: 0)
 
         for level in [LogicState.undefined, .highImpedance] {
-            try c.reset(1)
-            try c.drive(c.clocks[1], level)
-            try c.drive(c.enables[1], .high)
-            try c.drive(c.enables[1], .low)
-            c.expect([0, 1], unit: 1)
-            try c.settle()
-            c.expect([0, 1], unit: 1)
-            try c.drive(c.enables[1], .high)
-            try c.drive(c.clocks[1], .high)
-            c.expect([0, 1], unit: 1)
-            try c.drive(c.clocks[1], .low)
-            try c.drive(c.enables[1], level)
-            try c.drive(c.enables[1], .low)
-            c.expect([0, 1], unit: 1)
-            try c.drive(c.enables[1], .high)
-            try c.drive(c.enables[1], .low)
-            c.expect([1, 2], unit: 1)
+            for fallingEnable in [false, true] {
+                let pin = fallingEnable ? c.enables[1] : c.clocks[1]
+                let start: LogicState = fallingEnable ? .high : .low
+                for forced in [false, true] {
+                    c.clocks[1].drive(.low)
+                    c.enables[1].drive(.high)
+                    try c.reset(1)
+                    try c.drive(pin, level)
+                    c.expect([0, 1], unit: 1)
+                    try c.settle()
+                    c.expect([0, 1], unit: 1)
+                    try c.drive(pin, forced ? start.inverted : start)
+                    c.expect(forced ? [1] : [0, 1], unit: 1)
+                }
+            }
         }
 
+        c.clocks[1].drive(.low)
+        c.enables[1].drive(.high)
         try c.reset(1)
-        try c.drive(c.enables[1], .high)
         c.clocks[1].drive(.high)
         try c.drive(c.enables[1], .low)
         c.expect([0], unit: 1)
-        c.expect([1, 2, 3], unit: 0)
+        c.expect([2, 3], unit: 0)
     }
 
     @Test(arguments: DualCounterKind.allCases, [false, true])
@@ -232,7 +231,137 @@ struct DualCounterUncertaintyTests {
             try c.drive(c.resets[0], .undefined)
             c.expect([0, 8], unit: 0)
             #expect(c.downstream?.pins[2]!.state == .undefined)
-            c.expect([0], unit: 0, downstream: true)
+            // The downstream half sees HIGH → X on ENABLE, so both
+            // holding and falling-edge advancement are locally feasible.
+            c.expect([0, 1], unit: 0, downstream: true)
         }
+    }
+
+    @Test(arguments: [false,true], [false,true])
+    func fullRippleAndDisplay(automatic: Bool, reverse: Bool) throws {
+        let patterns = ["abcdef","bc","abdeg","abcdg","bcfg","acdfg","cdefg","abc","abcdefg","abcfg"]
+        for kind in DualCounterKind.allCases {
+            for samePackage in [false,true] {
+                let upstream = DualCounter(kind)
+                let downstream = samePackage ? upstream : DualCounter(kind)
+                let downstreamOffset = samePackage ? 8 : 0
+                let engine = SimulationEngine()
+                engine.automaticallyPowerChips = automatic
+                var parts: [any LogicComponent] = samePackage ? [upstream] : [upstream,downstream]
+                let decoder = SevenSegmentDriver(.cd4511)
+                let display = MAN74A()
+                if kind == .bcd { parts += [decoder,display] }
+                for part in reverse ? Array(parts.reversed()) : parts { engine.addComponent(part) }
+
+                func wire(_ pins: [Pin]) {
+                    let net = Net(name: pins[0].name)
+                    pins.forEach(net.connect)
+                    engine.addNet(net)
+                }
+                func value(_ chip: DualCounter, _ offset: Int) -> Int? {
+                    var count = 0
+                    for index in 0..<4 {
+                        switch chip.pins[3 + offset + index]!.driveState {
+                        case .high: count |= 1 << index
+                        case .low: break
+                        default: return nil
+                        }
+                    }
+                    return count
+                }
+                let clock = Self.driver("Clock"), reset = Self.driver("Reset")
+                let packages = samePackage ? [upstream] : [upstream,downstream]
+                let supply = WorkbenchPower(.fiveVolts).pins[1]!
+                let ground = WorkbenchPower(.ground).pins[1]!
+                let decoderHigh = kind == .bcd ? [decoder.pins[16]!,decoder.pins[3]!,decoder.pins[4]!] : []
+                let decoderLow = kind == .bcd ? [decoder.pins[8]!,decoder.pins[5]!] + MAN74A.commonPins.map { display.pins[$0]! } : []
+                wire([supply,upstream.pins[2]!] + packages.map { $0.pins[16]! } + decoderHigh)
+                wire([ground,downstream.pins[1 + downstreamOffset]!] + packages.map { $0.pins[8]! } + decoderLow)
+                wire([clock,upstream.pins[1]!])
+                wire([reset,upstream.pins[7]!,downstream.pins[7 + downstreamOffset]!])
+                for bit in 0..<4 {
+                    var pins = [upstream.pins[3 + bit]!]
+                    if bit == 3 { pins.append(downstream.pins[2 + downstreamOffset]!) }
+                    if kind == .bcd { pins.append(decoder.pins[decoder.kind.inputs[bit]]!) }
+                    if pins.count > 1 { wire(pins) }
+                }
+                if kind == .bcd {
+                    for (out,segment) in zip(decoder.kind.outputs,MAN74A.segmentPins) {
+                        wire([decoder.pins[out]!,display.pins[segment]!])
+                    }
+                }
+
+                clock.drive(.low); reset.drive(.high)
+                try #require(engine.settle())
+                reset.drive(.low)
+                try #require(engine.settle())
+                let modulus = kind.modulus
+                for n in 0...modulus * modulus {
+                    if n != 0 {
+                        clock.drive(.high)
+                        try #require(engine.settle())
+                        clock.drive(.low)
+                        try #require(engine.settle())
+                    }
+                    try #require(engine.settle())
+                    #expect(value(upstream,0) == n % modulus)
+                    #expect(value(downstream,downstreamOffset) == (n / modulus) % modulus)
+                    if kind == .bcd {
+                        let segments = zip("abcdefg",MAN74A.segmentPins).compactMap { letter, pin in
+                            display.isLit(pin) { display.pins[$0]!.state } ? letter : nil
+                        }
+                        #expect(String(segments) == patterns[n % 10])
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(arguments: DualCounterKind.allCases, [false,true])
+    func observationIdentityAndRebinding(kind: DualCounterKind, automatic: Bool) throws {
+        let c = Circuit(kind, automatic: automatic)
+        let net = try #require(c.engine.nets.first { $0.pins.contains { $0 === c.clocks[0] } })
+        let weak = Self.driver("masked weak clock", weak:true)
+        net.connect(weak)
+        try c.reset(0); try c.reset(1)
+        try c.drive(c.clocks[0],.undefined)
+        let id = try #require(c.chip.pins[1]!.sharedClockSample?.id)
+        weak.publishClockDrive(.high)
+        try c.settle()
+        #expect(c.chip.pins[1]!.sharedClockSample?.id == id)
+        for ordinal in 1...2 {
+            c.clocks[0].publishClockDrive(.undefined)
+            try c.settle()
+            #expect(c.chip.pins[1]!.sharedClockSample?.id.ordinal == id.ordinal + UInt64(ordinal))
+        }
+        try c.drive(c.clocks[0],.low)
+        c.expect([0,1,2],unit:0)
+        c.expect([0],unit:1)
+
+        try c.reset(0)
+        let previous = try #require(c.chip.pins[1]!.sharedClockSample?.id)
+        func rebuild(_ from: SimulationEngine, replacing: Bool) throws -> SimulationEngine {
+            let engine = SimulationEngine(preservingClockSamplesFrom: from)
+            engine.automaticallyPowerChips = automatic
+            engine.addComponent(c.chip)
+            for original in from.nets where !replacing || original !== net { engine.addNet(original) }
+            if replacing {
+                let change = Net(name:"rewired clock")
+                let driver = Self.driver("new clock")
+                driver.drive(.high)
+                [driver,c.chip.pins[1]!].forEach(change.connect)
+                engine.addNet(change)
+            }
+            try #require(engine.settle())
+            return engine
+        }
+        let equivalent = try rebuild(c.engine,replacing:false)
+        #expect(c.chip.pins[1]!.sharedClockSample?.id == previous)
+        c.expect([0],unit:0)
+        let replaced = try rebuild(equivalent,replacing:true)
+        #expect(c.chip.pins[1]!.sharedClockSample?.id.stream != previous.stream)
+        c.expect([1],unit:0)
+        try #require(replaced.settle())
+        c.expect([1],unit:0); c.expect([0],unit:1)
     }
 }

@@ -126,6 +126,73 @@ struct DecodedDecadeUncertaintyTests {
         #expect(c.segments.allSatisfy { $0 == .low })
     }
 
+    @Test(arguments: [false, true], [LogicState.undefined, .highImpedance])
+    func correlatedExcursionsAndPublications(automatic: Bool, uncertain: LogicState) throws {
+        let c = Circuit(automatic: automatic)
+        func expectBoth(_ counts: Set<Int>) {
+            c.expectCounts(counts)
+            let digits = ["abcdef", "bc", "abdeg"]
+            let expected: [LogicState] = "abcdefg".map { segment in
+                let lit = counts.filter { digits[$0].contains(segment) }.count
+                return lit == 0 ? .low : lit == counts.count ? .high : .undefined
+            }
+            #expect(c.segments == expected)
+            #expect(c.displayDriver.pins[14]!.driveState == expected[2])
+        }
+        for fallingInhibit in [false, true] {
+            let active = fallingInhibit ? c.inhibit : c.clock
+            let companion = fallingInhibit ? c.clock : c.inhibit
+            let start: LogicState = fallingInhibit ? .high : .low
+            let end = start.inverted
+            let receiver = c.decoded.pins[fallingInhibit ? 13 : 14]!
+            let net = try #require(c.engine.nets.first { $0.pins.contains { $0 === active } })
+            let weak = Pin(number: 1, name: "Masked", direction: .output, isWeakDriver: true)
+            let unrelated = Pin(number: 1, name: "Unrelated", direction: .output)
+            net.connect(weak)
+            c.wire(unrelated)
+
+            for forced in [false, true] {
+                try c.drive(c.reset, .high)
+                try c.drive(companion, start)
+                try c.drive(active, start)
+                try c.drive(c.reset, .low)
+                try c.drive(active, uncertain)
+                let id = try #require(receiver.sharedClockSample?.id)
+                for _ in 0..<3 {
+                    try #require(c.engine.settle())
+                    #expect(receiver.sharedClockSample?.id == id)
+                    expectBoth([0, 1])
+                }
+                try c.drive(active, forced ? end : start)
+                expectBoth(forced ? [1] : [0, 1])
+            }
+
+            try c.drive(c.reset, .high)
+            try c.drive(active, start)
+            try c.drive(c.reset, .low)
+            try c.drive(active, uncertain)
+            let id = try #require(receiver.sharedClockSample?.id)
+            // X from a strong driver masks weak publications. On a floating
+            // (Z) net a weak drive would actually change electrical resolution.
+            if uncertain == .undefined {
+                weak.publishClockDrive(.high)
+                try #require(c.engine.settle())
+                #expect(receiver.sharedClockSample?.id == id)
+                weak.drive(.highImpedance)
+            }
+            unrelated.publishClockDrive(.undefined)
+            try #require(c.engine.settle())
+            #expect(receiver.sharedClockSample?.id == id)
+            for offset in 1...2 {
+                active.publishClockDrive(uncertain)
+                try #require(c.engine.settle())
+                #expect(receiver.sharedClockSample?.id.ordinal == id.ordinal + UInt64(offset))
+            }
+            try c.drive(active, start)
+            expectBoth([0, 1, 2])
+        }
+    }
+
     @Test(arguments: [false, true])
     func clockAndInhibit(automatic: Bool) throws {
         let c = Circuit(automatic: automatic)
@@ -138,19 +205,19 @@ struct DecodedDecadeUncertaintyTests {
         c.expectCounts([1])
         try c.drive(c.clock, .low)
 
-        for (level, counts): (LogicState, Set<Int>) in [(.undefined, [1, 2]), (.highImpedance, [1, 2, 3])] {
+        for (level, start): (LogicState, Int) in [(.undefined, 1), (.highImpedance, 2)] {
             try c.drive(c.inhibit, level)
             try c.drive(c.clock, .high)
             for _ in 0..<3 {
                 try #require(c.engine.settle())
-                c.expectCounts(counts)
+                c.expectCounts([start, start + 1])
             }
             try c.drive(c.inhibit, .low)
-            c.expectCounts(counts)
+            c.expectCounts([start + 1])
             try c.drive(c.clock, .low)
         }
 
-        for (level, counts): (LogicState, Set<Int>) in [(.undefined, [2, 3, 4]), (.highImpedance, [3, 4, 5])] {
+        for (level, counts): (LogicState, Set<Int>) in [(.undefined, [5]), (.highImpedance, [7])] {
             try c.drive(c.clock, level)
             try c.drive(c.clock, .high)
             try c.drive(c.clock, .low)
@@ -175,6 +242,14 @@ struct DecodedDecadeUncertaintyTests {
         try c.drive(c.clock, .low)
         try c.pulse()
         c.expectCounts([1, 2])
+
+        try c.drive(c.reset, .high)
+        try c.drive(c.inhibit, .high)
+        try c.drive(c.reset, .low)
+        c.clock.drive(.high)
+        c.inhibit.drive(.low)
+        try #require(c.engine.settle())
+        c.expectCounts([0])
     }
 
     @Test(arguments: [false, true])
