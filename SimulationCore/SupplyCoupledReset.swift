@@ -103,7 +103,10 @@ final class SupplyCoupledResetSystem: TimingSystem {
         }
     }
 
-    var hasNetworks: Bool { !networks.isEmpty }
+    /// Below this the node is indistinguishable from ground. Reporting the network inactive
+    /// then lets the workbench stop time-stepping, which matters with a 32.768 kHz clock.
+    static let settledVolts = 1e-3
+    var hasNetworks: Bool { networks.contains { $0.nodeVoltage > Self.settledVolts } }
     var nextEventDelay: Double { networks.map(\.eventDelay).min() ?? .infinity }
     func integrate(_ seconds: Double) { for network in networks { network.integrate(seconds) } }
 

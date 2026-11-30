@@ -40,6 +40,37 @@ struct SupplyCoupledResetTests {
         var preset: LogicState { chip.pins[4]!.driveState }
     }
 
+    /// The clock's real reset parts: C17 100 µF, R2 10 kΩ, and U12 inverters 3→4 and 5→6.
+    @Test("Imported clock reset network holds the preset HIGH for about one second")
+    func importedClockReset() throws {
+        let netlist = """
+        (export (version E)
+          (components
+            (comp (ref C17) (value 100uF) (libsource (lib Device) (part C_Polarized)))
+            (comp (ref R2) (value 10K) (libsource (lib Device) (part R)))
+            (comp (ref U12) (value 40106) (libsource (lib 4xxx) (part 40106))))
+          (nets
+            (net (code 1) (name +5V) (node (ref C17) (pin 1)) (node (ref U12) (pin 14)))
+            (net (code 2) (name GND) (node (ref R2) (pin 2)) (node (ref U12) (pin 7))
+              (node (ref U12) (pin 1)) (node (ref U12) (pin 9)) (node (ref U12) (pin 11)) (node (ref U12) (pin 13)))
+            (net (code 3) (name Net-(C17-Pad2)) (node (ref C17) (pin 2)) (node (ref R2) (pin 1)) (node (ref U12) (pin 3)))
+            (net (code 4) (name Mid) (node (ref U12) (pin 4)) (node (ref U12) (pin 5)))
+            (net (code 5) (name Net-(D7-A)) (node (ref U12) (pin 6)))))
+        """
+        let preview = CircuitImportPreview(try KiCadNetlistParser.parse(netlist))
+        let bench = Workbench(timeSource: { 0 })
+        bench.importCircuit(preview, replacing: true)
+        // The 40106 imports as separate inverter units (U12A…); pin 6 belongs to the third.
+        let chip = try #require(bench.parts.first { $0.referenceBase == "U12" && $0.pins[6] != nil })
+        let preset = WorkbenchTerminal(partID: chip.id, pinNumber: 6)
+        #expect(bench.timingIssues.isEmpty)
+        #expect(bench.readings[preset] == .high)
+        bench.serviceSimulation(until: 0.5)
+        #expect(bench.readings[preset] == .high)
+        bench.serviceSimulation(until: 1.5)
+        #expect(bench.readings[preset] == .low)
+    }
+
     static let crossing = log(5.0 / CD40106.negativeThreshold) // tau = 1 s
 
     @Test("CD40106 Schmitt inputs switch at VP/VN and hold in between")
@@ -117,6 +148,24 @@ struct SupplyCoupledResetTests {
         #expect(circuit.preset == .high)
         circuit.advance(1.0)
         #expect(circuit.preset == .low)
+    }
+
+    @Test("A finished reset stops requesting time steps and restarts after a power cycle")
+    func settledResetIsInactive() {
+        let circuit = Circuit()
+        circuit.advance(5.0)
+        #expect(circuit.engine.hasTimingNetworks) // 5 s: still about 34 mV
+        circuit.advance(5.0)
+        #expect(!circuit.engine.hasTimingNetworks) // 10 s: below 1 mV
+        #expect(circuit.preset == .low)
+
+        circuit.vcc.pins[1]!.drive(.highImpedance)
+        circuit.engine.settle()
+        circuit.vcc.pins[1]!.drive(.high)
+        circuit.engine.settle()
+        #expect(circuit.engine.hasTimingNetworks)
+        circuit.advance(0.5)
+        #expect(circuit.preset == .high)
     }
 
     @Test("Editing the capacitor value keeps its charge")
