@@ -3,8 +3,8 @@ import Testing
 
 @MainActor
 struct PresettableCounterUncertaintyTests {
-    private static let uncertain: [LogicState] = [.undefined, .highImpedance]
-    private static let powerModes: [PowerMode] = [.automatic, .explicit]
+    nonisolated private static let uncertain: [LogicState] = [.undefined, .highImpedance]
+    nonisolated private static let powerModes: [PowerMode] = [.automatic, .explicit]
 
     @MainActor
     private struct Fixture {
