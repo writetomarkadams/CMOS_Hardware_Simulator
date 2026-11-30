@@ -58,7 +58,7 @@ struct OscilloscopeTests {
         bench.runClock(clock, hertz: 1000)
         bench.serviceSimulation(until: 0.010)
         let times = bench.scope.samples(channel: 0, in: 0...1).map(\.time)
-        #expect(times == (0...20).map { Double($0) * 0.0005 })
+        #expect(times == (0...20).map { Double($0) / 2000 })
         #expect(bench.scope.samples(channel: 0, in: 0...1) == bench.scope.samples(channel: 3, in: 0...1))
         #expect(bench.scopeProbes.count == 2)
 

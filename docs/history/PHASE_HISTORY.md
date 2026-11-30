@@ -2956,3 +2956,743 @@ The owner authorized publication of the accepted counter implementations, their 
 **Next development task: Phase 5E.3 — Simultaneous periodic event grouping, processed-time ownership and edit barriers.**
 
 Phase 5E.3 has not started.
+
+## Phase 5E.2R — Post-update baseline reconciliation
+
+### Checkpoint and verification
+
+Canonical WORK main, origin/main and live GitHub main matched
+`eaef1c4258968bcfc282179b21f4c8e101e68880` at entry. The working
+tree was clean. Compared against accepted `5a8e8ef0006ce538f8655670ceb6113ab1591ea4`,
+the update changed 21 repository files. The Phase 5D counter models
+and their tests, the deferred Phase 5C infrastructure and the isolated
+Phase 5E.2 exact time and event identity files remain byte-identical.
+
+On macOS 27.2.1 with Xcode 27.2 (27B52), the complete Xcode Debug run
+on native ARM64 passed **357 tests across 63 suites and 682 executions**,
+with zero failures or skips. The result tree preserves all 342 baseline
+test identities, 59 suite identities and 445 parameterized argument
+identities. There are 15 additional tests, four additional suites and
+three new argument identities, for 448 argument identities total.
+The standard Release application built successfully. The binary contains
+x86_64 and arm64 slices. The checkpoint changes the two macOS deployment
+setting entries from 27.2 to 26.6. Launch on a separate Intel Mac was
+outside this verification.
+
+New coverage checks shared timing topology and diagnostics, registration
+of both RC timing systems and their scope voltages, Schmitt thresholds
+and power invalidation, decay crossing and preset timing, power-cycle
+restart, capacitance edits and rejected reset wiring. Import and archive
+tests cover the CXO default/warning, explicit KiCad frequencies, invalid
+values, per-source unit rules and 2×8 IDC contacts and round-trip. The
+existing parameterized pin-header test gained the 2×8 argument.
+
+### Timing and Phase 5E.3a dependencies
+
+- Workbench still owns absolute `servicedTime` and schedules from indexed
+  Double deadlines, selecting one periodic source per settle. The exact
+  Phase 5E.2 types remain isolated. Net rebuild and first activation can
+  move the frontier to wall time. An explicit edit boundary must prevent
+  overdue events from silently moving to the edited topology or a later
+  timestamp. Treat equality at the horizon and budget checks as part of
+  the periodic commit contract.
+- The engine now registers NE555 and supply-coupled reset timing systems.
+  It steps all active systems to the earliest relative Double delay or
+  requested limit and settles before returning elapsed time. NE555
+  configuration clears timing-element flags before the reset system can
+  claim its resistor. A timing crossing at a periodic boundary currently
+  settles before the periodic source delivery. Preserve that ordering as
+  a compatibility reference. The 1e-9 V CD40106 comparison guard is a
+  voltage guard, with no role in timestamp equality.
+- The reset node follows an ideal exponential decay to the CD40106
+  falling threshold. The Schmitt level is per input and stateful between
+  thresholds. Explicit power invalidation clears that memory. Keep RC
+  threshold events and Schmitt output/reset propagation causal through
+  settles and scope sampling. Workbench reconciles oscillator activity
+  after the bounded RC advance, so enable/disable inside that interval
+  is an additional directed test dependency. The risk of delayed
+  activation or retirement was identified by inspection.
+- Workbench retains frequency metadata as a Double and unit by part ID.
+  Archive shape is unchanged and validation is shared with the editor.
+  Import parses the KiCad value into the same representation. The legacy
+  accepted values differ from the exact-rate domain. Define a compatible
+  adapter before production exact arming. Manual frequency edits keep
+  the live arm and active CXO edits replace it when its half-period
+  changes. Current pending-event preservation across edits remains
+  incomplete.
+- No blocker requires postponing scoped periodic grouping. The mixed
+  timing contract needs explicit tests for reset release before, at and
+  after a periodic edge, both RC producers, RC-driven oscillator enable,
+  budget boundaries and topology edits. General RC, exact mixed-domain
+  equality and Phase 5C dynamic lifecycle remain deferred.
+
+### Historical witnesses and handoff
+
+The retained Phase 5E.1 fixture suite passed 11 tests in three suites
+using a disposable copy and two read-only audit hooks. It reproduced
+serial coincidence and input order effects, the 2 Hz/49 Hz timestamp
+split, the due-at-horizon stall, both limits splitting pending work,
+the 0.5 s event delivered at 0.75 s after rewiring and the manual rate
+edit retaining its pending event. Existing NE555 coincidence, scope,
+and derived ripple witnesses also passed. These tests assert the
+observed baseline, including known defects. They do not establish
+new mixed reset/periodic precedence. The fixture includes its original
+small scaling check. No historical performance matrix was rerun.
+
+Current status corrects outdated CXO replacement/import claims,
+definite-only clock-history wording, CD40106/NE555 fallback descriptions,
+scope voltage documentation, the status date and the restart baseline.
+Historical Phase 5D.3 Release exceptions and the open Phase 5D.4 and
+5D.5 performance requirements retain their original status.
+
+Evidence is retained in `work/phase5e2r/` in the Codex workspace.
+See the source archive and SHA-256 manifest, `changed-files.txt`,
+`REVIEW.md`, result bundles and `identities.log`, `architectures.txt`,
+and `witness-verified.log`. Phase 5E.3a is the next task. Phase 5E.2R
+changes only the two documentation files and has no commit or push.
+
+## Phase 5E.3a — Simultaneous periodic event grouping, processed-time ownership and edit barriers
+
+### Timing contract
+
+- Workbench retains the processed frontier. An active edit takes effect at that frontier, after work already due there. It does not advance to wall time to hide backlog. Future pending deadlines retain their arm epoch and identity through equivalent rebuilds and live topology changes. They are evaluated on the topology effective at their deadline. Inactive circuits align to wall time before edits. Start, stop, replacement and oscillator frequency or enable changes use the committed frontier.
+- Under the supported exact representation, sources publish all periodic drive changes at the same rational deadline before one engine settle. Independent exact timestamps are ordered even if their displayed Double values match. Derived electrical propagation still settles through its ordinary causal engine passes. Event-count and wall-time limits are checked after complete groups. Work due exactly at the requested horizon is included. Clock-behind includes pending due events.
+- The two RC timing systems keep the current engine's Double relative time. An RC boundary at the target is settled before periodic drive publication. Workbench reconciles oscillator activity after each timed settle. If an oscillator starts, stops or changes arm, the engine returns to Workbench so the scheduler can recompute the next deadline. Capacitor integration, threshold constants, component models and archive representations retain their baseline implementation.
+- Workbench adapts the shortest round-trip decimal spelling of a Double rate to the Phase 5E.2 bounds. Native idle epochs use monotonic integer nanoseconds. Requested Double horizons and other epochs use the same decimal interpretation where representable. A legacy rate or epoch outside the exact bounds keeps indexed Double scheduling, with single-source delivery and no inferred exact coincidence. An exact arm that exhausts its representable dates is retired. A scheduled source has a stable source identity and a fresh arm generation on rearm. Explicit single stepping applies to paused sources.
+- Scope projects rational deadlines to Double. This changes the last bit of some timestamps from the previous indexed multiplication. The existing scope regression still checks every delivered edge and now uses the independent quotient for its 1 kHz reference.
+
+### Boundaries
+
+Exact identity and ordering apply to supported periodic arms. RC and legacy fallback retain Double boundaries. The phase does not define a general exact mixed-domain ordering contract. The archive schema and frequency ownership remain unchanged. Resource consumption is proportional to live sources. The service path has no unbounded event history. Renderer benchmarks and the full historical performance matrix are outside this phase. Phase 5D performance exceptions and open requirements, and Phase 5C lifecycle deferral, remain in effect.
+
+### Verification
+
+The approved macOS 27.0 deployment setting was included in both builds. Native ARM64 Debug reproduced the Phase 5E.2R baseline exactly: 357 tests, 63 suites, 448 argument identities and 682 executions. The implementation passed 364 tests, 64 suites, 453 argument identities and 692 executions. An identity comparison preserved every baseline test, suite and parameterized argument. Both runs had zero failures or skips.
+
+Seven new tests cover the 2 Hz and 49 Hz coincidence, arm-order-independent gate evaluation, exact neighbors with identical displayed times, inclusive horizons, the 4,096-group limit, the wall budget, actual rewiring while behind, supply-reset release around a periodic edge and RC-driven oscillator activation. Existing NE555 timed and mixed-clock regressions pass. The standard universal Release build contains ARM64 and x86_64 slices. The accepted counter implementations and deferred Phase 5C infrastructure were preserved.
+
+## Phase 5E.3b — Scheduler acceptance and performance verification
+
+### Starting point
+
+Canonical WORK main, its upstream and live GitHub main matched
+`010d9b4be46e089598955afcd86e40707028bcaa`. The intended Phase 5E.3a
+working changes and approved project-file edits were retained. The
+combined snapshot includes the incoming `nonisolated` presettable
+counter fixture correction. The reference is `eaef1c4` with the same
+project file used to build the candidate. Both manifests cover their
+complete source snapshots.
+
+### Directed correctness
+
+The independent reference materializes a calendar of integer ticks at
+196 Hz for 2, 49, 7 and 49 Hz sources. It checks complete delivered
+source-ID groups against production settling boundaries. Both arm
+orders agree on 200 groups and 428 deliveries through 2 seconds,
+including the repeated 0.5 s request, the 2 Hz/49 Hz coincidence and
+all coincident peer deliveries. The pause/invalid rearm/stop/restart
+and removal/replacement directed fixture passed. The combined
+regression covers both budget mechanisms, close exact neighbors,
+frontier-preserving rewiring and the original causal counter fixtures.
+
+Two independent horizon counterexamples prevent formal acceptance:
+
+1. **Mixed exact and legacy selection.** Arm a supported 1 Hz clock at
+   1e-17 s so its deadline is 0.50000000000000001 s and projects to 0.5.
+   Arm a legacy 1.0.nextUp Hz clock at 1e-16 s so its indexed Double
+   deadline equals 0.5. Request 0.5. The exact event is correctly
+   ineligible, but the legacy event is also undelivered and
+   `clockIsBehind` is false. Production checks eligibility only after
+   selecting a minimum ordered across timing representations.
+2. **Exact-only projection guard.** Arm 1 Hz at 1.0007 s and request
+   1.5007 s. The deadline is the exact rational 15007/10000 and the
+   scheduler considers it due. The presentation projection is
+   1.5007000000000001. The delivery guard compares the projection
+   against the Double frontier, stranding the edge at the inclusive
+   horizon. Repeating the same request does not unblock it. The next
+   representable Double horizon releases it. In the edit variant,
+   attaching that clock to CD4017 at the stalled frontier succeeds
+   while the event is pending. The delayed event then advances the
+   counter on the new wiring, which demonstrates an edit-barrier failure.
+
+No production correction was made. Keep selection, eligibility and
+pending-work status consistent across exact and fallback sources.
+Use authoritative logical time for exact delivery and use Double
+conversions only at an explicitly defined mixed-domain boundary.
+Before optimisation, close both witnesses and verify that an active
+edit cannot proceed past due work that the scheduler failed to drain.
+
+The equivalent-topology fixture retains the same pending event and
+source identity, then observes a new generation on restart. The
+scope XOR output remains LOW across an exact paired edge in both
+power modes and arm orders. The derived CD4017 carry fixture captures
+separate settling passes at the same timestamp and counts once.
+NE555 astable/monostable timing traces, CD40106 supply reset, and
+oscillator activation and retirement pass for the exercised cases.
+The astable witness asserts that the timer has already settled when
+the periodic event publishes.
+
+### Combined regression and deployment
+
+Native ARM64 Debug passed 364 tests, 64 suites and 692 executions with
+zero failures or skips. The test tree exactly matches all 364 accepted
+test identities and all 453 argument identities. Universal Release
+built both ARM64 and Intel. The test target build settings are 27.0.
+The **app target** build settings are 14.0, and both Release Mach-O
+headers report a 14.0 minimum. The intended 27.0 project-file changes
+are preserved. Correct the intended app deployment minimum separately
+if 27.0 is required for the executable.
+
+Existing warnings include App Intents metadata extraction and an
+unnecessary `try` in the verified transfer test. Compared with the
+reconciled pre-scheduler baseline, the scheduler adds one trailing
+closure matching warning in the scope test. The incoming correction
+eliminates the two static actor-isolation warnings.
+
+### Measurement
+
+The same disposable fixtures and counters were used for both variants,
+under Xcode native ARM64 Debug and Release. Fixture setup is excluded.
+One warm-up and five measured trials are retained per series. Runs
+are serial in both variant orders. Monotonic elapsed time measures
+one simulated second per fixture except that the independent sources
+fixture advances a small initial interval while establishing its arm
+offsets. One source event falls in that setup interval and is excluded
+from its measured throughput. Every wired 32,768 Hz trial checks all
+65,536 deliveries and validates its outputs. Benchmarks count periodic
+deliveries, group-triggering settles, all settle invocations and inner
+evaluation passes separately.
+
+The 2/4/8/16 tie fixtures are semantically different. The old
+scheduler settles each source serially and leaves N−1 final
+events at the inclusive horizon. The new one delivers the complete
+group and settles once. The coincident benchmark series characterize
+that change and do not establish a strictly equivalent speedup.
+
+The 720 trial rows and 120 complete series are in `raw-trials.csv` and
+`performance.csv`. The latter retains medians, minima, maxima, source
+events per second, groups per second, settle invocations, internal passes,
+real-time ratios and the baseline-relative elapsed change for each order.
+`performance.md` presents the paired medians.
+
+Release elapsed time increased in both orders for single source
+(+16.30% to +20.82%), scoped single source (+10.73% to +16.48%),
+independent sources (+36.12% to +44.28%) and fallback
+(+98.45% to +124.21%). Debug shows the same pattern. The wired
+CD4060/CD4027, two-display and larger circuits and the mixed RC fixtures
+all remained within 5% of their matched baselines. The two-display
+workload reached 1.075–1.099× real time in Release across its scope
+variants. The larger workload reached 0.504–0.513×. Both retained
+their 65,536 source events and periodic settle calls. The larger
+fixture's existing real-time requirement remains open.
+
+The 16-source coincident run delivers 65,536 source events in 4,096
+settles. The serial baseline delivered 65,521 events in 65,521
+settles before reaching its horizon stall. Release wall time fell
+88.11–89.38% for this semantically different workload.
+
+### Evidence and reproduction
+
+- `snapshot/` and `reference/` hold the accepted inputs, with the
+  matching SHA-256 manifests. `pre/` and `post/` are disposable
+  instrumented performance variants prepared with `setup.py`.
+- `Witness.swift`, `Directed.swift`, `witness.log` and `directed.log`
+  retain the oracle, horizon and edit counterexamples, identity
+  checks, scope traces and RC/derived observations. Xcode's directed
+  host remained open after the failed assertions were recorded.
+  The host was closed and the automatic retry canceled. The first
+  complete assertion transcript is in the raw log, separate from the
+  successful combined regression bundle.
+- `Benchmark.swift` and `run-bench.sh` define the clock fixtures,
+  counters and serial measurement order. `summarize.py` and
+  `table.py` regenerate the performance evidence from the native
+  benchmark logs. `Profile.swift` and `profile.sh` are separate
+  diagnostic runs that do not contribute measured trials.
+
+### Performance attribution and next phase
+
+Separate native Release samples localize different paths. Exact
+single-source execution shows rational deadline generation and
+reduction under event advancement, and frontier assignments at
+the two exact delivery call sites. The independent-source profile
+also shows the minimum scan, full-width deadline comparisons and
+source-record access. Legacy fallback profiles show the largest
+new path beneath `commitFrontier`: converting each Double boundary
+to a string and parsing it into an exact epoch. Rate adaptation is
+performed during arm setup outside the measured interval. It is
+the repeated frontier conversion that appears in the fallback
+hot path. Scope changes and RC coordination are not necessary to
+reproduce the regressions. Wired settle/pass counts are unchanged.
+The CPU samples identify hot paths, with no allocator census or
+claim of isolating every percentage point to a single operation.
+
+Formal acceptance is blocked. First close the deadline eligibility,
+projection and edit-barrier defects. Keep the verified implementation
+and witnesses available, then use a narrowly scoped Phase 5E.3c to
+investigate repeated frontier conversion, duplicate frontier commits,
+and the exact selection/advance overhead. Retain equality and group
+atomicity in follow-up measurements. Phase 5D.3 Release exceptions,
+Phase 5D.4 timing acceptance, the Phase 5D.5 larger real-time target
+and deferred Phase 5C work retain their existing status. Phase 5E.4
+has not started.
+
+### Acceptance matrix
+
+| Requirement | Result | Evidence |
+| --- | --- | --- |
+| Exact periodic event ordering | FAIL | Integer-grid oracle passed in both arm orders. An exact deadline can still stall when its Double projection exceeds an equal logical horizon. |
+| Simultaneous event grouping | PASS | Independent calendar found 200 groups and 428 events in both arm orders. The 2 Hz and 49 Hz coincidence is included. |
+| Inclusive scheduling horizons | FAIL | The exact-only projection stall and mixed exact/legacy selection witness reproduce unprocessed due work. |
+| Processing budget atomicity | PASS | Existing directed group-count and injected wall-budget fixtures passed. |
+| Source lifecycle and event identity | PASS | Directed pause, invalid rearm, stop/restart and replacement passed. Existing immutable identity and generation tests passed. |
+| Processed-time ownership | FAIL | The exact-only witness reaches the requested frontier while a deadline at that frontier remains pending. |
+| Active edit barriers | FAIL | Future deadlines are preserved in the existing test. A stranded exact edge due at the frontier can cross the edit barrier and count on newly attached wiring. |
+| Legacy frequency compatibility | FAIL | An exact edge rounding onto a legacy deadline can block the eligible legacy edge and suppress the behind indicator. |
+| Derived electrical causality | PASS | CD4060/4027 scope and ripple, CD4017 carry, CD4518/4520 and LS90/92/93 cascades, and synchronous common-clock regressions passed. |
+| Existing RC timing compatibility | PASS | NE555 astable/monostable directed crossings, CD40106 and supply-reset crossing tests, oscillator activation/retirement, and timed scope traces passed. |
+| General exact mixed-domain timing | DEFERRED | Phase 5E.4 remains unopened. |
+| Scope acquisition | PASS | Existing acquisition tests and directed grouped XOR scope traces passed. |
+| Regression integrity | PASS | 364 tests, 64 suites, 692 executions and all 453 arguments preserved. Zero failures/skips in the combined regression suite. Disposable witnesses intentionally assert the acceptance contract separately. |
+| Release build and deployment | FAIL | Universal build passed. Test target uses 27.0. The app binary advertises 14.0 on both slices, so an app minimum of 27.0 is unverified by configuration and contradicted by the binary. |
+| Release performance | FAIL | Four equivalent lightweight workloads exceed the 5% threshold in both orders. Wired and mixed-RC workloads remain within 5%. |
+| Real-time throughput | FAIL | Two-display Release exceeds real time. The larger fixture remains at 0.504–0.513×. |
+| Source integrity | PASS | Phase 5E.3a and incoming test correction verified. All changes in this phase are verification artifacts or documentation. |
+
+## Phase 5E.3b.1 — Scheduler correctness corrections
+
+### Baseline and reproduction
+
+Canonical WORK main, its tracking branch and live GitHub main matched
+`010d9b4be46e089598955afcd86e40707028bcaa`. The accepted Phase 5E.3a
+working changes, incoming test correction and existing docs were preserved.
+The original Phase 5E.3b logs and benchmark artifacts remain in their
+original directory. Before editing production source, the retained
+fixtures were rerun in a disposable copy with assertions for the
+observed failures. The combined baseline reproduced 364 tests, 64
+suites, 453 parameterized argument identities and 692 native ARM64
+executions, with zero failures or skips.
+
+| Witness | Before | After |
+| --- | --- | --- |
+| 1 Hz armed at 1.0007 s | Exact deadline 15007/10000. Its Double projection is 1.5007000000000001. Two requests at 1.5007 s each delivered zero events and left the behind flag set. The next representable horizon finally delivered one. | The first request at 1.5007 s delivers once and clears the pending indication. The repeat and the raised horizon leave the count at one. |
+| Mixed exact/legacy at 0.5 s | Exact deadline 0.50000000000000001 s is ineligible even though it projects to 0.5. The legacy deadline equals 0.5. Neither was delivered and behind was false. | The legacy event is delivered once and the exact event remains pending for the later horizon. Repeating 0.5 does not replay it. |
+| Active CD4017 rewiring | The edge remained pending at wiring time. Advancing the horizon delivered it on the new wiring and drove Q1 HIGH. | The edge is already delivered on the old topology. The attachment of an already-HIGH clock can create its own electrical observation. Advancing the horizon replays no source edge and leaves all decoded outputs unchanged. After reset, subsequent scheduled edges count normally on the new topology. |
+
+### Scheduler and edit contract
+
+A service boundary carries a Double coordinate and an optional exact
+coordinate. Exact schedules compare against the supported round-trip
+decimal form of a Double horizon. If that decimal cannot fit the
+bounded rational representation, the exact deadline is compared against
+the binary value of the request with full-width cross multiplication.
+This affects horizon admission only. Legacy schedules retain their
+indexed Double deadlines and Double horizon comparisons.
+
+The scheduler filters for eligibility before choosing the minimum within
+each representation. Exact deadlines order and group by rational equality.
+Legacy deadlines order on their own axis and publish serially in existing
+arm order on ties. When both domains have eligible work, their selected
+minima compare by the Double coordinate, with exact publication first
+at a projected tie. Mixed events never form one group. This bounded
+policy does not define general exact ordering for RC or legacy time.
+
+The scheduler uses the projected coordinate to advance RC and present
+scope time. A rounded coordinate beyond the inclusive Double horizon
+is clipped to that horizon when the exact event is already admitted.
+The exact event identity and rational deadline retain their values.
+Finishing the chosen interval permits delivery without another comparison
+against the rounded deadline. RC settles first. If RC settlement
+changes the arm set, the scheduler recomputes eligibility against the
+new pending events. Pending-work status uses the same admission rule.
+
+An edit drains all eligible work at the existing processed frontier
+through the original topology. If that bounded attempt leaves work due,
+the edit is rejected before history or topology changes. A directed
+wall-budget test confirms that an attempted wire remains pending for
+retry and can be applied after due work drains. Future events at the
+same projected time remain queued when their exact deadline is after
+the frontier. Equivalent rebuilds preserve pending event identity.
+The correction does not change the analogue models or deployment settings.
+
+### Verification
+
+Permanent coverage adds eight tests to the existing scheduler suite.
+It covers both original horizon failures, rewiring, blocked/retried
+edits under the wall budget, mixed ties under both arm orders, binary
+fallback for unrepresentable decimal horizons, and the independent
+integer calendar. The oracle produces 428 deliveries in exactly 200
+groups in both arm orders. Existing count-budget, paired edge, reset,
+oscillator activation, derived carry and scope regressions remain in
+the full suite. The retained directed trace also covers equivalent
+rebuild, restart generation, replacement, RC-first and retirement.
+
+Native ARM64 Debug passed 372 tests, 64 suites and 703 executions with
+zero failures or skips. Every one of the 364 baseline test identities
+and all 453 baseline arguments were preserved. The current suite has
+459 argument identities. The standard universal Release application
+contains ARM64 and Intel slices with the existing project settings.
+
+Both Release slices still advertise macOS 14.0 and the test target
+remains configured for 27.0. The Release build emits the existing
+App Intents metadata warning.
+
+### Targeted performance sanity check
+
+Matched native ARM64 Release copies ran one warm-up and three measured
+trials per workload, baseline first, with setup outside the timer.
+Both runs preserved delivery and settle counts. The five corrected
+median elapsed changes were −1.18% for the wired CD4060/CD4027,
++1.01% for single-source, +4.46% for four tied sources, +4.27% for
+legacy fallback and +2.12% for mixed RC/periodic operation. Each
+32,768 Hz trial delivered all 65,536 edges. The four-source case
+delivered all 16,384 source events in 4,096 groups. This limited
+comparison is against the immediately prior scheduler and does not
+close the Phase 5E.3b formal performance failures. No optimisation
+or threshold change was introduced.
+
+### Evidence and handoff
+
+The baseline and candidate snapshots and hashes, original and
+corrected directed fixtures, Xcode result bundles, identity
+comparison, native build output and raw timings are retained in
+`work/phase5e3b1/` in the Codex workspace. The independent deadline
+arithmetic is in `independent-deadlines.txt`. The full code delta
+is in `correction.diff`.
+
+The directed correctness criteria pass. Mixed-domain compatibility
+keeps a projected-coordinate comparison between domains, with exact
+eligibility and ordering within the supported rational domain.
+The general exact mixed-domain policy and the prior performance
+requirements remain open. The next task is the separately authorised
+Phase 5E.3c performance investigation. Phase 5C, Phase 5D and Phase
+5E.4 retain their previously recorded status.
+
+## Phase 5E.3c — Targeted scheduler performance
+
+### Baseline
+
+The canonical WORK checkout was at `010d9b4be46e089598955afcd86e40707028bcaa`
+with the verified uncommitted Phase 5E.3b.1 scheduler corrections. The
+source and test checksums match the accepted snapshot. Local native
+ARM64 Debug reproduced 372 tests in 64 suites and 703 executions,
+preserving all 459 parameterized argument identities with zero failures
+or skips.
+
+Live GitHub main was `88627e475beed1f41026ddb2b4077b5de2f68f42`, one
+commit ahead of local HEAD. A disposable fetch showed changes limited
+to supply-coupled reset and its tests. The requested local scheduler
+baseline was used for the experiment. The incoming commit was kept
+separate from the timing measurements. The canonical checkout advanced
+to that commit independently during verification.
+
+### Independent changes
+
+| Candidate | Native Release elapsed-time difference, forward and reverse | Decision |
+| --- | --- | --- |
+| Deferred frontier conversion | Legacy −49.8% / −50.1% | Retain |
+| Integral rational addition shortcut | Single +3.0% / −4.2%, tied four +0.5% / −2.5% | Discard |
+| Per-domain minimum caching | Independent −21.6% / −19.9%, tied four −15.2% / −9.4% | Retain |
+
+The frontier can hold either an exact value or the latest unconverted
+Double visited by the legacy path. Consecutive decimal interpretations
+follow monotonic Double coordinates. A retained exact frontier that
+leads its displayed coordinate still takes precedence when the existing
+comparison requires it. Code needing a rational epoch or an edit
+boundary resolves the deferred value on demand. An unrepresentable
+decimal has the same result as eager conversion. An independent
+300,000-transition model compared these cases with the previous eager
+recurrence. A permanent scheduler test arms an exact clock after
+a budget-limited legacy advance.
+
+Selection caches the best deadline in each domain during its scan.
+An exact deadline that cannot improve the current eligible exact
+minimum needs no horizon comparison. A legacy deadline is computed once
+per scanned source. Stable ties, exact/legacy eligibility, atomic
+exact groups and the compatibility comparison of the two domain
+winners stay the same.
+
+The deadline experiment bypassed unnecessary rational normalization
+when either summand was integral. It passed the independent Fraction
+oracle's 76,115 checks including overflow tests. Its performance effect
+did not repeat by execution order, so production advancement is unchanged.
+
+### Measurement
+
+The six workloads were the standalone periodic source, independent
+sources, four tied sources, legacy fallback, mixed RC and periodic
+operation, and the wired 32,768 Hz CD4060/CD4027 path. Native ARM64
+Release runs used an isolated baseline and one variant per change.
+Each series ran one warm-up and five measured trials with fixture
+construction outside the timer. Variant order was reversed for the
+second pass. The combined implementation was measured against the
+same baseline in both orders. The harness checks delivered events,
+groups, settle invocations and internal passes. See `raw.csv` and
+`summary.csv` for the raw runs and medians/ranges.
+
+| Workload | Combined forward | Combined reverse |
+| --- | ---: | ---: |
+| Legacy fallback | −52.6% | −53.1% |
+| Independent sources | −23.1% | −22.2% |
+| Four tied sources | −16.5% | −18.7% |
+| Standalone periodic | −3.1% | −7.6% |
+| Wired CD4060/CD4027 | +2.5% | +0.3% |
+| Mixed RC and periodic | +0.2% | +1.8% |
+
+All 432 trials completed. All paired workload counts matched.
+The wired fixture and standalone runs delivered all 65,536 half-period
+events. The four-source case delivered 16,384 events in 4,096 atomic
+groups. The shifts in the two heavier workloads are below 5% in
+this limited comparison. Reversal and fixture timing do not establish
+formal acceptance across the broader Phase 5E.3b performance matrix.
+
+### Regression and handoff
+
+The final native ARM64 Debug suite passed 373 tests across 64 suites
+and 704 executions with zero failures or skips. All 372 prior
+test identities and 459 parameterized argument identities remain.
+The independent calendar, exact and legacy horizon witnesses, live
+edit barriers, RC-first fixtures, source lifecycle and scope tests
+passed. Standard Release built ARM64 and x86_64 using the existing
+deployment settings. Production changes are limited to Workbench
+frontier storage and source selection. The deadline implementation,
+analogue and digital component models and Phase 5C infrastructure
+match the entry snapshot.
+
+The source snapshots and hashes, test result bundles and identity
+comparison, native benchmark logs and the rejected deadline
+experiment are retained in `work/phase5e3c/` in the Codex workspace.
+Phase 5D exceptions and outstanding requirements remain recorded.
+The targeted optimization work is complete. Formal performance
+acceptance and Phase 5E.4 await further direction.
+
+Each retained optimization also passed all 15 existing scheduler tests independently in its native ARM64 Release build.
+
+After the independent checkout update to `88627e4`, a fresh snapshot
+with the same scheduler changes and both incoming reset files passed
+375 tests, 64 suites and 706 executions, with zero failures or skips.
+All 459 parameterized argument identities remain. Standard universal
+Release succeeded on the updated source as well. The benchmark
+comparison continues to use the explicitly requested 5E.3b.1 baseline.
+
+## Phase 5E.3d — Final periodic scheduler performance acceptance
+
+### Repository and verification
+
+Canonical WORK main, its tracking reference and live GitHub main agreed
+at `88627e475beed1f41026ddb2b4077b5de2f68f42` on entry. The expected
+uncommitted scheduler, test and project settings matched the previously
+verified 5E.3c snapshot. The two phase documents already contained
+the 5E.3c handoff. No changes outside the expected working state were
+found. The source snapshots and SHA-256 manifests are in this phase's
+evidence directory.
+
+Native ARM64 Debug reproduced 375 tests across 64 suites and 706
+executions, with zero failures or skips. The test tree matched all 375
+test and 459 argument identities from the accepted baseline. The full
+suite includes the independent integer calendar matching 428 deliveries
+in 200 groups in both arm orders, permanent exact/mixed horizon and
+rewiring counterexamples, both service budgets, edit rejection and
+retry, immutable event receipts and rearm generation, deferred frontier
+semantics, legacy-to-exact arming, derived-clock and carry propagation,
+RC-first ordering and scope acquisition. The focused trace and native
+result bundle are retained. Source code was frozen for acceptance.
+
+The standard universal Release build verifies ARM64 and x86_64.
+The separate deployment discrepancy remains open. App slices advertise
+macOS 14.0 while the test target is configured for 27.0. The existing
+App Intents metadata warning and baseline Debug warnings were retained.
+
+### Reference and matched method
+
+The unmodified historical source archive is `eaef1c4258968bcfc282179b21f4c8e101e68880`.
+The two instrumented copies share the current project settings for
+their benchmark builds. The benchmark fixture file is byte-identical
+to the Phase 5E.3b fixture. The instrumentation counts source deliveries
+and group-triggered settles separately from all settle invocations and
+the internal evaluation passes. Debug and optimized Release use native
+ARM64 and run serially. Each workload series has one warm-up and five
+measured trials in both variant orders, timed with monotonic uptime
+after setup. The existing mixed RC fixture is also exercised with scope.
+
+The incoming `88627e4` reset change stops reporting an active
+supply-coupled network once its node has decayed. No benchmark
+fixture contains a CD40106 or a recognized supply-coupled reset
+network. The mixed RC fixture exercises the original NE555 astable.
+On an empty reset-network list both implementations report inactive,
+so the reset change does not create a different timed workload in
+this matrix. The incoming model and tests are present in the full
+regression. Performance in a crystal circuit with a live decaying
+reset node is outside this reference matrix.
+
+Equivalent workloads are assessed against the original 5% elapsed
+threshold. Both median changes at or below 5% qualify as PASS, both
+above 5% qualify as FAIL, and an order that straddles the threshold
+is INCONCLUSIVE. The two, four, eight and sixteen tied-source workloads
+are NON-EQUIVALENT. The old implementation serializes and leaves
+the final peers due at the horizon. Current scheduling delivers the
+complete final group and settles each group once. The count differences
+and reduced serial work are useful operational comparisons and carry
+no equivalent-work acceptance claim.
+
+Each wired 32,768 Hz trial verifies all 65,536 source events and
+the expected settled outputs over one simulated second. The independent
+workload advances a small setup interval to create its arm epochs.
+Its one setup event is excluded from throughput. The CSV separates
+total events, measured events, group-triggered periodic settles,
+total settles and evaluation passes. The earlier 5E.3b, 5E.3b.1 and
+5E.3c evidence remains available for attribution and intermediate
+comparisons. No performance exception is added here.
+
+### Historical performance acceptance
+
+The complete matrix contains 720 trials, including 120 warm-ups.
+Debug has five PASS, five FAIL, one INCONCLUSIVE and four
+NON-EQUIVALENT workloads. Release has six PASS, four FAIL, one
+INCONCLUSIVE and four NON-EQUIVALENT workloads. The phase therefore
+fails the historical performance gate. The wired Release divider
+straddles the threshold at −1.16% and +6.54%, so its relative result
+is inconclusive even though it exceeds real time in both orders.
+The unscoped mixed RC workload is inconclusive in Debug. The scoped
+mixed RC workload fails in Debug and passes in Release.
+
+#### Repeatable failures and absolute differences
+
+| Mode | Workload | Extra median elapsed, history first | Extra median elapsed, current first |
+| --- | --- | ---: | ---: |
+| Debug | single | +72.963 ms (+16.57%) | +92.044 ms (+21.10%) |
+| Debug | single-scope | +67.138 ms (+13.55%) | +72.536 ms (+14.80%) |
+| Debug | independent | +35.319 ms (+27.89%) | +31.536 ms (+24.70%) |
+| Debug | legacy | +6.935 ms (+12.72%) | +6.492 ms (+12.01%) |
+| Debug | mixed-scope | +19.364 ms (+5.10%) | +32.784 ms (+8.94%) |
+| Release | single | +5.463 ms (+12.11%) | +7.142 ms (+15.86%) |
+| Release | single-scope | +2.882 ms (+5.52%) | +5.718 ms (+11.26%) |
+| Release | independent | +2.411 ms (+16.96%) | +2.613 ms (+19.42%) |
+| Release | legacy | +0.416 ms (+7.67%) | +0.323 ms (+5.81%) |
+
+Identical event, settle and evaluation-pass counts on the failing
+equivalent workloads rule out additional simulation work by count.
+They do not attribute every cycle. The existing 5E.3b profiles
+locate single-source costs in rational deadline generation and
+frontier publication, and independent-source costs also in minimum
+selection and source-record access. The single-source regression
+persists with scope disabled, so scope acquisition alone does not
+explain it. Deferred frontier conversion addressed the earlier
+dominant legacy string-conversion path. The remaining sub-millisecond
+Release legacy overhead is most consistent with the general frontier,
+selection and delivery path. No fresh allocation census or per-line
+cycle attribution was made. For scoped mixed Debug, the same RC settle
+and pass counts and the passing Release result point to Debug
+orchestration and observation cost as candidates. Existing profiles
+do not isolate that combination.
+
+The sixteen-source fixture changes from 65,521 serial deliveries
+and settles to 65,536 source events delivered in 4,096 groups and
+4,096 settles. Its median Release elapsed time falls about 91%.
+This is a non-equivalent operational improvement.
+
+### Absolute Release real-time throughput
+
+| Workload | History first | Current first | Periodic settles | Internal passes |
+| --- | ---: | ---: | ---: | ---: |
+| jk | 3.052× | 2.916× | 65536 | 69634 |
+| two-displays | 1.118× | 1.090× | 65536 | 69636 |
+| two-displays-scope | 1.101× | 1.101× | 65536 | 69636 |
+| larger | 0.516× | 0.504× | 65536 | 102404 |
+| larger-scope | 0.506× | 0.502× | 65536 | 102404 |
+
+The divider and both two-display scope configurations pass the
+1.0× absolute real-time reference. The larger configurations fail.
+They use the same 65,536 periodic settles as the smaller wiring but
+perform 102,404 internal evaluation passes versus 69,636 for the
+two-display fixture. Their historical baseline is also below real
+time. These results point to circuit evaluation and settling costs
+as the larger circuit's main throughput constraint. They do not
+establish six-digit clock throughput.
+
+### Handoff
+
+Scheduler correctness and the full Debug regression and universal
+build pass. Historical performance and the larger real-time
+requirement remain open. Keep the confirmed lightweight failures
+visible as scheduler-specific acceptance work. If the owner requires
+closure before proceeding, prioritize exact single-source advancement
+and independent selection overhead, and confirm the remaining legacy
+gap with the same fixtures. Recheck the divider with a focused repeat
+to resolve order sensitivity. The scoped Debug RC result warrants a
+targeted repeat before any production timing work. Consider the
+larger fixture's electrical settling costs during the separately
+authorized Phase 6 investigation while keeping its real-time
+requirement open.
+
+No correctness result requires a further scheduler change before
+Phase 5E.4. The historical performance gate is still open. Proceeding
+to 5E.4 on this scheduler requires an explicit owner decision to
+carry the unresolved performance requirements forward. Phase 5E.4
+has not started. The Phase 5D exceptions, outstanding timing and
+real-time requirements, Phase 5C deferral and deployment discrepancy
+retain their recorded status. No source change, commit or push was
+made for this phase.
+
+### Debug
+
+| Workload | Historical → current median (history first) | Δ | Historical → current median (current first) | Δ | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| single | 0.44036 → 0.51332 s | +16.57% | 0.43622 → 0.52826 s | +21.10% | FAIL |
+| single-scope | 0.49543 → 0.56257 s | +13.55% | 0.49022 → 0.56276 s | +14.80% | FAIL |
+| independent | 0.12663 → 0.16195 s | +27.89% | 0.12767 → 0.15920 s | +24.70% | FAIL |
+| legacy | 0.05453 → 0.06147 s | +12.72% | 0.05406 → 0.06055 s | +12.01% | FAIL |
+| tie2 | 0.06294 → 0.03882 s | -38.33% | 0.06303 → 0.03829 s | -39.25% | NON-EQUIVALENT |
+| tie4 | 0.15577 → 0.05081 s | -67.38% | 0.15521 → 0.05037 s | -67.55% | NON-EQUIVALENT |
+| tie8 | 0.42869 → 0.07522 s | -82.45% | 0.42367 → 0.07384 s | -82.57% | NON-EQUIVALENT |
+| tie16 | 1.31956 → 0.12070 s | -90.85% | 1.31453 → 0.12004 s | -90.87% | NON-EQUIVALENT |
+| jk | 2.22523 → 2.28751 s | +2.80% | 2.18215 → 2.27434 s | +4.22% | PASS |
+| two-displays | 7.08614 → 7.20125 s | +1.62% | 6.94682 → 7.25758 s | +4.47% | PASS |
+| two-displays-scope | 7.19395 → 7.26899 s | +1.04% | 7.08239 → 7.20957 s | +1.80% | PASS |
+| larger | 15.20777 → 15.47134 s | +1.73% | 14.83258 → 15.12418 s | +1.97% | PASS |
+| larger-scope | 15.29356 → 15.55712 s | +1.72% | 14.98864 → 15.25274 s | +1.76% | PASS |
+| mixed | 0.36730 → 0.39374 s | +7.20% | 0.37043 → 0.38411 s | +3.69% | INCONCLUSIVE |
+| mixed-scope | 0.37961 → 0.39897 s | +5.10% | 0.36652 → 0.39931 s | +8.94% | FAIL |
+
+5 FAIL, 1 INCONCLUSIVE, 4 NON-EQUIVALENT, 5 PASS.
+
+### Release
+
+| Workload | Historical → current median (history first) | Δ | Historical → current median (current first) | Δ | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| single | 0.04510 → 0.05057 s | +12.11% | 0.04503 → 0.05217 s | +15.86% | FAIL |
+| single-scope | 0.05219 → 0.05507 s | +5.52% | 0.05079 → 0.05651 s | +11.26% | FAIL |
+| independent | 0.01421 → 0.01662 s | +16.96% | 0.01345 → 0.01606 s | +19.42% | FAIL |
+| legacy | 0.00543 → 0.00585 s | +7.67% | 0.00557 → 0.00589 s | +5.81% | FAIL |
+| tie2 | 0.00689 → 0.00409 s | -40.58% | 0.00662 → 0.00393 s | -40.57% | NON-EQUIVALENT |
+| tie4 | 0.01785 → 0.00565 s | -68.36% | 0.01724 → 0.00557 s | -67.68% | NON-EQUIVALENT |
+| tie8 | 0.05134 → 0.00864 s | -83.17% | 0.04920 → 0.00837 s | -82.98% | NON-EQUIVALENT |
+| tie16 | 0.17063 → 0.01489 s | -91.27% | 0.15757 → 0.01419 s | -91.00% | NON-EQUIVALENT |
+| jk | 0.33150 → 0.32765 s | -1.16% | 0.32184 → 0.34290 s | +6.54% | INCONCLUSIVE |
+| two-displays | 0.91817 → 0.89468 s | -2.56% | 0.90113 → 0.91771 s | +1.84% | PASS |
+| two-displays-scope | 0.91602 → 0.90845 s | -0.83% | 0.92911 → 0.90849 s | -2.22% | PASS |
+| larger | 1.94922 → 1.93916 s | -0.52% | 1.95186 → 1.98351 s | +1.62% | PASS |
+| larger-scope | 1.93409 → 1.97800 s | +2.27% | 1.99865 → 1.99018 s | -0.42% | PASS |
+| mixed | 0.05485 → 0.05552 s | +1.23% | 0.05550 → 0.05462 s | -1.59% | PASS |
+| mixed-scope | 0.05637 → 0.05572 s | -1.16% | 0.05598 → 0.05666 s | +1.23% | PASS |
+
+4 FAIL, 1 INCONCLUSIVE, 4 NON-EQUIVALENT, 6 PASS.
+
+## Phase 5E.3 — Owner-approved checkpoint
+
+The owner approved retaining the verified periodic scheduler and
+deferred its outstanding performance requirements to Phase 6. The
+historical 5% requirement remains in force. The Phase 5E.3d failures
+and inconclusive results retain their recorded classifications. No
+performance waiver or acceptance pass was granted.
+
+The approved checkpoint includes the scheduler, its regression
+coverage and verification history. The incoming HOME supply-coupled
+reset changes at `88627e4` are included through the parent commit.
+Source checksums matched the tested snapshot. Native ARM64 Debug
+passed 375 tests across 64 suites and 706 executions. All 459
+parameterized argument identities were preserved, with zero failures
+or skips. Standard Release built ARM64 and Intel.
+
+Phase 5C and Phase 5D requirements, the larger-circuit real-time
+target and the macOS deployment-target investigation remain open
+as previously recorded. Phase 5E.4 awaits separate owner instruction.

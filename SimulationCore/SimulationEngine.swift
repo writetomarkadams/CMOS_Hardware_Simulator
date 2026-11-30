@@ -61,10 +61,12 @@ final class SimulationEngine {
     /// Advance to each RC comparator crossing and settle downstream logic at every edge.
     /// A bounded batch returns elapsed time so the caller retains unprocessed time.
     func advanceTime(by seconds: Double, maximumEvents: Int = 256,
+                     continueAfterSettling: ((Double, Bool) -> Bool)? = nil,
                      onSettled: ((Double, Bool) -> Void)? = nil) -> TimeAdvance {
         guard seconds.isFinite, seconds >= 0, maximumEvents > 0 else { return TimeAdvance(elapsed: 0, stable: false) }
         var stable = settle()
         onSettled?(0, stable)
+        if continueAfterSettling?(0, stable) == false { return TimeAdvance(elapsed: 0, stable: stable) }
         var elapsed = 0.0
         for _ in 0..<maximumEvents {
             let remaining = seconds - elapsed
@@ -75,7 +77,7 @@ final class SimulationEngine {
             let stepStable = settle()
             stable = stepStable && stable
             onSettled?(elapsed, stepStable)
-            if step == remaining { break }
+            if continueAfterSettling?(elapsed, stepStable) == false || step == remaining { break }
         }
         return TimeAdvance(elapsed: elapsed, stable: stable)
     }

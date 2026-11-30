@@ -332,6 +332,7 @@ class WorkbenchClock: LogicComponent {
     let pins: [Int: Pin]
     let output: Pin
     private(set) var phase: LogicState = .low
+    fileprivate lazy var periodicClock = PeriodicClockSource()
 
     var defaultFrequency: ClockFrequency { ClockFrequency(value: 1, unit: .hertz) }
 
@@ -452,9 +453,52 @@ final class Workbench {
         let source: WorkbenchClock
         let startedAt: Double
         let halfPeriod: Double
-        var edgesDelivered = 0.0
+        private let exactSource: PeriodicClockSource?
+        private(set) var event: PeriodicSourceEvent?
+        private var edgesDelivered: UInt64 = 0
 
-        var nextEdge: Double { startedAt + (edgesDelivered + 1) * halfPeriod }
+        init(source: WorkbenchClock, at time: Double, epoch: LogicalClockTime?, hertz: Double) {
+            self.source = source
+            startedAt = time
+            halfPeriod = 0.5 / hertz
+            if let epoch, let rate = try? PeriodicClockRate(workbenchHertz: hertz) {
+                let exact = source.periodicClock
+                if (try? exact.rearm(at: epoch, rate: rate, initialHigh: source.phase == .high)) != nil {
+                    exactSource = exact
+                    event = try? exact.pendingEvent()
+                    return
+                }
+            }
+            // Previously accepted archive values can exceed the exact rate or epoch bounds.
+            // Keep their indexed Double schedule with single-source delivery.
+            source.periodicClock.stop()
+            exactSource = nil
+        }
+
+        var nextEdge: Double {
+            if exactSource != nil { return event?.deadline.approximateSeconds ?? .infinity }
+            return startedAt + (Double(edgesDelivered) + 1) * halfPeriod
+        }
+
+        func precedes(_ other: Self) -> Bool {
+            if let event, let peer = other.event { return event.deadline < peer.deadline }
+            // Among eligible events, compare mixed domains by their Double
+            // coordinates. Exact events win a projected tie; legacy stays serial.
+            if nextEdge != other.nextEdge { return nextEdge < other.nextEdge }
+            return event != nil && other.event == nil
+        }
+
+        func retire() { exactSource?.stop() }
+
+        mutating func advance() {
+            if let exactSource, let event {
+                precondition(exactSource.consume(event))
+                self.event = try? exactSource.pendingEvent()
+            } else {
+                edgesDelivered += 1
+            }
+            source.advance()
+        }
     }
 
     private let clockOrigin = DispatchTime.now().uptimeNanoseconds
@@ -474,6 +518,19 @@ final class Workbench {
         timeSource?() ?? (Double(DispatchTime.now().uptimeNanoseconds - clockOrigin) / 1_000_000_000)
     }
     private(set) var servicedTime = 0.0
+    private enum FrontierTime {
+        case exact(LogicalClockTime)
+        case decimal(Double)
+    }
+
+    @ObservationIgnored private var frontierTime: FrontierTime = .exact(.zero)
+
+    private var exactFrontier: LogicalClockTime? {
+        switch frontierTime {
+        case .exact(let time): time
+        case .decimal(let time): LogicalClockTime(workbenchSeconds: time)
+        }
+    }
     private(set) var timingIssues: [Int: String] = [:]
     private var nextPartID = 1
     private var nextChipNumber = 1
@@ -572,22 +629,27 @@ final class Workbench {
              scopeProbes: scopeProbes, nextPartID: nextPartID, nextChipNumber: nextChipNumber, nextWireID: nextWireID)
     }
 
-    private func recordEdit(presentationOnly: Bool = false) {
+    @discardableResult
+    private func recordEdit(presentationOnly: Bool = false) -> Bool {
+        guard presentationOnly || prepareSimulationEdit() else { return false }
         pendingPlacementID = nil
         undoHistory.append(HistoryEntry(edit: currentEdit, presentationOnly: presentationOnly))
         if undoHistory.count > 100 { undoHistory.removeFirst() }
         redoHistory.removeAll()
         revision = UUID()
+        return true
     }
 
     func undo() {
-        guard let entry = undoHistory.popLast() else { return }
+        guard let entry = undoHistory.last, entry.presentationOnly || prepareSimulationEdit() else { return }
+        undoHistory.removeLast()
         redoHistory.append(HistoryEntry(edit: currentEdit, presentationOnly: entry.presentationOnly))
         restoreHistory(entry)
     }
 
     func redo() {
-        guard let entry = redoHistory.popLast() else { return }
+        guard let entry = redoHistory.last, entry.presentationOnly || prepareSimulationEdit() else { return }
+        redoHistory.removeLast()
         undoHistory.append(HistoryEntry(edit: currentEdit, presentationOnly: entry.presentationOnly))
         restoreHistory(entry)
     }
@@ -642,7 +704,7 @@ final class Workbench {
 
     func setPowerMode(_ mode: PowerMode) {
         guard mode != powerMode else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         powerMode = mode
         engine.automaticallyPowerChips = mode == .automatic
         settle()
@@ -651,14 +713,14 @@ final class Workbench {
     func placeNewPart(_ id: Int, at position: CGPoint) {
         guard parts.contains(where: { $0.id == id }), positions[id] != position else { return }
         // Initial placement belongs to the insertion's undo operation.
-        if pendingPlacementID != id { recordEdit() }
+        guard pendingPlacementID == id || recordEdit() else { return }
         pendingPlacementID = nil
         positions[id] = position
     }
 
     func movePart(_ id: Int, from origin: CGPoint, to position: CGPoint) {
         guard parts.contains(where: { $0.id == id }), (positions[id] ?? origin) != position else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         positions[id] = position
     }
 
@@ -702,7 +764,7 @@ final class Workbench {
 
     func moveParts(_ movement: Movement) {
         guard movement.delta != .zero, parts.contains(where: { movement.parts.contains($0.id) }) else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         for part in parts where movement.parts.contains(part.id) {
             positions[part.id] = movement.translate(positions[part.id] ?? CGPoint(x: 20, y: 20))
         }
@@ -825,7 +887,7 @@ final class Workbench {
         var packages: [Int: (id: Int, reference: String)] = [:]
         var partIDs: [Int: Int] = [:]
         var junctionIDs: [Int: Int] = [:]
-        recordEdit()
+        guard recordEdit() else { return [] }
         cancelWire()
         selectedWireID = nil
 
@@ -879,7 +941,7 @@ final class Workbench {
 
     func rotatePart(_ id: Int, by steps: Int) {
         guard parts.contains(where: { $0.id == id }), steps % 4 != 0 else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         rotations[id] = (rotations[id, default: 0] + steps % 4 + 4) % 4
     }
 
@@ -891,10 +953,10 @@ final class Workbench {
         guard let source = parts.first(where: { $0.id == id })?.component as? WorkbenchClock,
               source.accepts(frequency),
               clockFrequency(for: id, source: source) != frequency else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         clockFrequencies[id] = frequency
         if source is CXO_DIP8 {
-            synchronizeOscillators(oscillatorParts, at: clockTime)
+            synchronizeOscillators(oscillatorParts)
             updateClockStatus()
         }
     }
@@ -902,7 +964,7 @@ final class Workbench {
     func setLEDColour(_ colour: LEDIndicatorSymbol.LampColour, for id: Int) {
         guard parts.contains(where: { $0.id == id && $0.component is WorkbenchLED }),
               colour != ledColours[id, default: .green] else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         ledColours[id] = colour
     }
 
@@ -910,7 +972,7 @@ final class Workbench {
         let ohms = value * unit.multiplier
         guard ohms.isFinite, ohms > 0, parts.contains(where: { $0.component === resistor }),
               value != resistor.value || unit != resistor.unit else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         resistor.setResistance(value, unit: unit)
         settle()
     }
@@ -918,7 +980,7 @@ final class Workbench {
     func setCapacitance(_ value: Double, for capacitor: Capacitor) {
         guard parts.contains(where: { $0.component === capacitor }),
               Capacitor.isValid(value, kind: capacitor.kind), value != capacitor.value else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         capacitor.setCapacitance(value)
         settle()
     }
@@ -935,7 +997,7 @@ final class Workbench {
               let contact = parts[index].component as? MechanicalSwitch,
               contact.designation != designation, canSetSwitchDesignation(designation, for: id) else { return }
         let part = parts[index]
-        recordEdit()
+        guard recordEdit() else { return }
         parts[index] = WorkbenchPart(id: id, name: part.name, component: MechanicalSwitch(designation),
                                      unitPlacement: part.unitPlacement, chipNumber: part.chipNumber,
                                      importedReference: part.importedReference, designation: part.designation)
@@ -946,6 +1008,7 @@ final class Workbench {
     func setPressed(_ pressed: Bool, for contact: MechanicalSwitch) {
         guard contact.designation == .pushButton, contact.isPressed != pressed,
               parts.contains(where: { $0.component === contact }) else { return }
+        guard prepareSimulationEdit() else { return }
         contact.setPressed(pressed)
         settle()
     }
@@ -953,7 +1016,7 @@ final class Workbench {
     @discardableResult
     func releasePressedSwitches() -> Bool {
         let pressed = parts.compactMap { $0.component as? MechanicalSwitch }.filter(\.isPressed)
-        guard !pressed.isEmpty else { return false }
+        guard !pressed.isEmpty, prepareSimulationEdit() else { return false }
         for contact in pressed { contact.setPressed(false) }
         settle()
         return true
@@ -961,7 +1024,7 @@ final class Workbench {
 
     func toggleContact(_ contact: MechanicalSwitch) {
         guard contact.designation == .spdt, parts.contains(where: { $0.component === contact }) else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         contact.toggle()
         settle()
     }
@@ -980,7 +1043,7 @@ final class Workbench {
               transistor.designation != designation,
               canSetTransistorDesignation(designation, for: id) else { return }
         let part = parts[index]
-        recordEdit()
+        guard recordEdit() else { return }
         parts[index] = WorkbenchPart(id: id, name: part.name, component: Transistor(designation),
                                      unitPlacement: part.unitPlacement, chipNumber: part.chipNumber,
                                      importedReference: part.importedReference, importedSymbol: part.importedSymbol,
@@ -1034,14 +1097,14 @@ final class Workbench {
             component = kind.makeComponent()
             reference = nextChipNumber
         }
-        recordEdit()
+        guard recordEdit() else { return }
         if packageID == nil { nextChipNumber += 1 }
         insertPart(kind.partName, component: component,
             unitPlacement: ChipUnitPlacement(kind: kind, packageID: reference, unit: unit))
     }
 
     func add(_ name: String, component: any LogicComponent, unitPlacement: ChipUnitPlacement? = nil) {
-        recordEdit()
+        guard recordEdit() else { return }
         insertPart(name, component: component, unitPlacement: unitPlacement)
     }
 
@@ -1090,13 +1153,16 @@ final class Workbench {
         }
 
         let bends = pendingBends
-        cancelWire()
         guard first != terminal, !wires.contains(where: {
             ($0.first == first && $0.second == terminal) ||
             ($0.first == terminal && $0.second == first)
-        }) else { return }
+        }) else {
+            cancelWire()
+            return
+        }
 
-        recordEdit()
+        guard recordEdit() else { return }
+        cancelWire()
         wires.append(WorkbenchWire(id: nextWireID, first: first, second: terminal, bends: bends, colour: newWireColour))
         nextWireID += 1
         rebuildNets()
@@ -1107,7 +1173,7 @@ final class Workbench {
         let target = wires[index]
         let splitRoute = target.sourceRoute == .pinAttachment ? nil : target.sourceRoute
         guard source != target.first, source != target.second else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         let junctionID = nextWireID
         let endpoint = WorkbenchTerminal.junction(junctionID)
         junctions[junctionID] = point
@@ -1161,7 +1227,7 @@ final class Workbench {
 
     func removeParts(_ ids: Set<Int>) {
         guard parts.contains(where: { ids.contains($0.id) }) else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         removeClocks { source in parts.contains { ids.contains($0.id) && $0.component === source } }
         for id in ids {
             positions.removeValue(forKey: id)
@@ -1193,7 +1259,7 @@ final class Workbench {
 
     func removeWire(_ id: Int) {
         guard let wire = wires.first(where: { $0.id == id }) else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         if selectedWireID == id {
             selectedWireID = nil
         }
@@ -1225,7 +1291,7 @@ final class Workbench {
 
     func clear() {
         guard hasCircuit || isDirty || documentURL != nil else { return }
-        recordEdit()
+        guard recordEdit() else { return }
         startDocument(clean: true)
         powerMode = .automatic
         scope.clear()
@@ -1248,19 +1314,25 @@ final class Workbench {
     }
 
     func toggle(_ source: WorkbenchSwitch) {
-        if parts.contains(where: { $0.component === source }) { recordEdit() }
+        let canToggle = parts.contains(where: { $0.component === source }) ? recordEdit() : prepareSimulationEdit()
+        guard canToggle else { return }
         source.toggle()
         settle()
     }
 
     func advanceClock(_ source: WorkbenchClock) {
+        guard !runningClocks.contains(where: { $0.source === source }) else { return }
+        guard prepareSimulationEdit() else { return }
         source.advance()
         settle()
     }
 
     func runClock(_ source: WorkbenchClock, hertz: Double) {
-        runningClocks.removeAll { $0.source === source }
-        runningClocks.append(RunningClock(source: source, startedAt: clockTime, halfPeriod: 0.5 / hertz))
+        let halfPeriod = 0.5 / hertz
+        guard hertz.isFinite, hertz > 0, halfPeriod < Double(Int64.max) else { return }
+        guard prepareSimulationEdit() else { return }
+        removeSchedule(for: source)
+        runningClocks.append(RunningClock(source: source, at: servicedTime, epoch: exactFrontier, hertz: hertz))
         updateClockStatus()
     }
 
@@ -1268,49 +1340,157 @@ final class Workbench {
         serviceSimulation(until: clockTime)
     }
 
+    private struct ClockBoundary {
+        let time: Double
+        let exact: LogicalClockTime?
+
+        func includes(_ clock: RunningClock) -> Bool {
+            if let deadline = clock.event?.deadline {
+                if let exact { return deadline <= exact }
+                return deadline.isAtOrBeforeBinarySeconds(time)
+            }
+            return clock.nextEdge <= time
+        }
+    }
+
+    // Drain at the existing frontier, using the original topology. Refuse the
+    // edit if either budget leaves eligible work there.
+    private func prepareSimulationEdit() -> Bool {
+        if hasRunningClocks {
+            let frontier = ClockBoundary(time: servicedTime, exact: exactFrontier)
+            if earliestClockIndex(through: frontier) != nil {
+                serviceSimulation(through: frontier)
+            }
+            return earliestClockIndex(through: frontier) == nil
+        }
+        if let timeSource {
+            let now = timeSource()
+            if now.isFinite && now > servicedTime { commitFrontier(now) }
+        } else {
+            let now = LogicalClockTime(nanoseconds: DispatchTime.now().uptimeNanoseconds - clockOrigin)
+            if now.approximateSeconds > servicedTime { commitFrontier(now.approximateSeconds, exact: now) }
+        }
+        return true
+    }
+
+    private func commitFrontier(_ time: Double, exact: LogicalClockTime? = nil) {
+        servicedTime = time
+        if let exact {
+            frontierTime = .exact(max(exactFrontier ?? exact, exact))
+        } else if case .exact(let current) = frontierTime,
+                  let next = LogicalClockTime(workbenchSeconds: time), current > next {
+            // The exact frontier can lead its displayed coordinate.
+            frontierTime = .exact(current)
+        } else {
+            // Consecutive Double coordinates are monotonic, as are their
+            // decimal interpretations. Resolve this value only on demand.
+            frontierTime = .decimal(time)
+        }
+    }
+
+    private func earliestClockIndex(through boundary: ClockBoundary) -> Int? {
+        // Find each domain's minimum on its own axis before comparing them.
+        // Rounded projections must never select between two exact deadlines.
+        var exact: Int?
+        var exactDeadline: LogicalClockTime?
+        var legacy: Int?
+        var legacyDeadline = Double.infinity
+        for index in runningClocks.indices {
+            let clock = runningClocks[index]
+            if let deadline = clock.event?.deadline {
+                if let exactDeadline, deadline >= exactDeadline { continue }
+                if boundary.includes(clock) {
+                    exact = index
+                    exactDeadline = deadline
+                }
+            } else {
+                let deadline = clock.nextEdge
+                if deadline < legacyDeadline && deadline <= boundary.time {
+                    legacy = index
+                    legacyDeadline = deadline
+                }
+            }
+        }
+        guard let exact, let legacy else { return exact ?? legacy }
+        return runningClocks[exact].precedes(runningClocks[legacy]) ? exact : legacy
+    }
+
     // A deterministic entry point also allows tests to verify elapsed-time scheduling.
     func serviceSimulation(until now: Double) {
+        serviceSimulation(through: ClockBoundary(time: now, exact: LogicalClockTime(workbenchSeconds: now)))
+    }
+
+    private func serviceSimulation(through horizon: ClockBoundary) {
+        let now = horizon.time
         guard now.isFinite, now >= servicedTime else { return }
         let budgetDeadline = clockTime + 0.012
         let oscillators = oscillatorParts
         var stable = true
-        var batches = 0
-        while servicedTime < now {
-            let index = runningClocks.indices.min { runningClocks[$0].nextEdge < runningClocks[$1].nextEdge }
-            let target = min(now, index.map { max(servicedTime, runningClocks[$0].nextEdge) } ?? now)
+        for _ in 0..<4_096 {
+            let index = earliestClockIndex(through: horizon)
             let start = servicedTime
-            let observe: ((Double, Bool) -> Void)? = scope.running && !scopeReaders.isEmpty
-                ? { elapsed, stable in self.captureScope(at: start + elapsed, stable: stable) }
-                : nil
-            let advance = engine.hasTimingNetworks
-                ? engine.advanceTime(by: target - start, maximumEvents: 32, onSettled: observe)
-                : SimulationEngine.TimeAdvance(elapsed: target - servicedTime, stable: true)
-            servicedTime += advance.elapsed
-            stable = advance.stable && stable
-            if servicedTime >= target, let index, runningClocks[index].nextEdge <= servicedTime {
-                runningClocks[index].source.advance()
-                runningClocks[index].edgesDelivered += 1
+            guard start < now || index != nil else { break }
+            let target = index.map { max(start, min(now, runningClocks[$0].nextEdge)) } ?? now
+            let exactTarget = index == nil ? horizon.exact : index.flatMap { runningClocks[$0].event?.deadline }
+
+            var schedulesChanged = false
+            var reachedTarget = target == start
+            if engine.hasTimingNetworks && target > start {
+                let advance = engine.advanceTime(by: target - start, maximumEvents: 32,
+                    continueAfterSettling: { elapsed, settled in
+                        reachedTarget = elapsed == target - start
+                        let time = reachedTarget ? target : start + elapsed
+                        if time > self.servicedTime { self.commitFrontier(time, exact: reachedTarget ? exactTarget : nil) }
+                        self.captureScope(at: time, stable: settled)
+                        schedulesChanged = self.synchronizeOscillators(oscillators)
+                        return !schedulesChanged
+                    })
+                stable = advance.stable && stable
+            } else if target > start {
+                commitFrontier(target, exact: exactTarget)
+                reachedTarget = true
+            }
+
+            var delivered = false
+            // RC settles first. If it changes any arm, select again from the
+            // new schedules, including when the event is due at the horizon.
+            if let index, reachedTarget, !schedulesChanged {
+                let deadline = runningClocks[index].event?.deadline
+                if target == start, let deadline { commitFrontier(start, exact: deadline) }
+                for peer in runningClocks.indices {
+                    if peer == index || (deadline != nil && runningClocks[peer].event?.deadline == deadline) {
+                        runningClocks[peer].advance()
+                    }
+                }
+                runningClocks.removeAll { !$0.nextEdge.isFinite }
                 let edgeStable = engine.settle()
                 stable = edgeStable && stable
                 captureScope(at: servicedTime, stable: edgeStable)
+                synchronizeOscillators(oscillators)
+                delivered = true
             } else if !engine.hasTimingNetworks {
                 captureScope(at: servicedTime, stable: stable)
             }
-            synchronizeOscillators(oscillators, at: servicedTime)
-            batches += 1
-            if batches >= 4_096 || clockTime >= budgetDeadline { break }
-            if advance.elapsed == 0 && target > servicedTime { break }
+
+            if clockTime >= budgetDeadline { break }
+            if servicedTime == start && !delivered && !schedulesChanged { break }
         }
         isStable = stable
         updateClockStatus()
         publishReadings()
-        let behind = now - servicedTime > 0.1
+        let behind = now - servicedTime > 0.1 || earliestClockIndex(through: horizon) != nil
         if behind != clockIsBehind { clockIsBehind = behind }
+    }
+
+    private func removeSchedule(for source: WorkbenchClock) {
+        guard let index = runningClocks.firstIndex(where: { $0.source === source }) else { return }
+        runningClocks.remove(at: index).retire()
     }
 
     private func removeClocks(where shouldRemove: (WorkbenchClock) -> Bool) {
         runningClocks.removeAll { clock in
             guard shouldRemove(clock.source) else { return false }
+            clock.retire()
             clock.source.stop()
             return true
         }
@@ -1323,40 +1503,49 @@ final class Workbench {
         }
     }
 
-    private func synchronizeOscillators(_ oscillators: [(id: Int, source: CXO_DIP8)], at time: Double) {
+    @discardableResult
+    private func synchronizeOscillators(_ oscillators: [(id: Int, source: CXO_DIP8)]) -> Bool {
+        var changed = false
         for (id, oscillator) in oscillators {
-            let halfPeriod = 0.5 / clockFrequency(for: id, source: oscillator).hertz
+            let hertz = clockFrequency(for: id, source: oscillator).hertz
             let active = oscillator.isEnabled && (powerMode == .automatic || oscillator.powerState == .powered)
             let index = runningClocks.firstIndex { $0.source === oscillator }
-            if let index, !active || runningClocks[index].halfPeriod != halfPeriod {
-                runningClocks.remove(at: index)
+            if let index, !active || runningClocks[index].halfPeriod != 0.5 / hertz {
+                runningClocks.remove(at: index).retire()
+                changed = true
             } else if index != nil {
                 continue
             }
             if active {
-                runningClocks.append(RunningClock(source: oscillator, startedAt: time, halfPeriod: halfPeriod))
+                runningClocks.append(RunningClock(source: oscillator, at: servicedTime, epoch: exactFrontier, hertz: hertz))
+                changed = true
             }
         }
+        return changed
     }
 
     private func updateClockStatus() {
         let running = !runningClocks.isEmpty || engine.hasTimingNetworks
-        if running && !hasRunningClocks { servicedTime = max(servicedTime, clockTime) }
         if running != hasRunningClocks { hasRunningClocks = running }
         if !running && clockIsBehind { clockIsBehind = false }
     }
 
     func stopClock(_ source: WorkbenchClock) {
-        runningClocks.removeAll { $0.source === source }
+        guard prepareSimulationEdit() else { return }
+        removeSchedule(for: source)
         updateClockStatus()
         guard source.phase != .low else { return }
         source.stop()
         settle()
     }
 
+    private struct PendingSimulationEdit: LocalizedError {
+        var errorDescription: String? { "The circuit still has due events. Resume simulation and try again." }
+    }
+
     func open(_ archive: WorkbenchArchive, at url: URL? = nil) throws {
         let loaded = try archive.makeCircuit()
-        recordEdit()
+        guard recordEdit() else { throw PendingSimulationEdit() }
         startDocument(at: url, clean: true)
         restore(Edit(revision: revision, document: document, switches: [], parts: loaded.parts, powerMode: archive.savedPowerMode,
                      componentAppearance: archive.savedComponentAppearance, wires: loaded.wires, junctions: archive.junctions,
@@ -1379,7 +1568,7 @@ final class Workbench {
                                      startingWire: append ? nextWireID : 1,
                                      below: append ? bottom + 600 : 30,
                                      existingReferences: append ? Set(parts.compactMap(\.reference)) : [])
-        recordEdit()
+        guard recordEdit() else { return nil }
         if replacing { startDocument(clean: false) }
         restore(Edit(revision: revision, document: document, switches: [], parts: (append ? parts : []) + imported.parts,
                      powerMode: append ? powerMode : .explicit, componentAppearance: componentAppearance,
@@ -1407,7 +1596,6 @@ final class Workbench {
     }
 
     private func rebuildNets(removedWires: [WorkbenchWire] = []) {
-        servicedTime = max(servicedTime, clockTime)
         engine = SimulationEngine(preservingClockSamplesFrom: engine)
         engine.automaticallyPowerChips = powerMode == .automatic
         var registered: Set<ObjectIdentifier> = []
@@ -1484,7 +1672,7 @@ final class Workbench {
         guard (0..<Oscilloscope.channelCount).contains(channel),
               probe.map({ scopeReader(for: $0) != nil }) ?? true else { return false }
         guard probe != scopeProbes[channel] else { return true }
-        recordEdit()
+        guard recordEdit() else { return false }
         scopeProbes[channel] = probe
         scope.reset(channel: channel)
         refreshScopeReaders()
@@ -1552,7 +1740,7 @@ final class Workbench {
 
     private func settle() {
         isStable = engine.settle()
-        synchronizeOscillators(oscillatorParts, at: clockTime)
+        synchronizeOscillators(oscillatorParts)
         updateClockStatus()
         publishReadings()
         refreshScope()
@@ -1590,5 +1778,84 @@ final class Workbench {
             return part.id
         })
         if illuminatedLEDs != lit { illuminatedLEDs = lit }
+    }
+}
+
+// Interpret the shortest round-trip decimal spelling of legacy Double values.
+// This keeps the persisted schema and avoids manufacturing binary-rational rates.
+private struct WorkbenchClockDecimal {
+    let numerator: UInt64
+    let denominator: UInt64
+
+    init?(_ value: Double) {
+        guard value.isFinite, value >= 0 else { return nil }
+        let fields = String(value).split(separator: "e")
+        let digits = fields[0].split(separator: ".")
+        let places = digits.count == 2 ? digits[1].count : 0
+        guard var coefficient = UInt64(digits.joined()) else { return nil }
+        var shift = (fields.count == 2 ? Int(fields[1]) ?? 0 : 0) - places
+        while shift < 0 && coefficient % 10 == 0 {
+            coefficient /= 10
+            shift += 1
+        }
+        guard (-19...19).contains(shift) else { return nil }
+        var scale: UInt64 = 1
+        for _ in 0..<abs(shift) { scale *= 10 }
+        if shift > 0 {
+            let (product, overflow) = coefficient.multipliedReportingOverflow(by: scale)
+            guard !overflow else { return nil }
+            numerator = product
+            denominator = 1
+        } else {
+            numerator = coefficient
+            denominator = scale
+        }
+    }
+}
+
+private extension LogicalClockTime {
+    init?(workbenchSeconds: Double) {
+        guard let decimal = WorkbenchClockDecimal(workbenchSeconds),
+              let time = try? Self(seconds: 0, numerator: decimal.numerator, denominator: decimal.denominator)
+        else { return nil }
+        self = time
+    }
+}
+
+private extension PeriodicClockRate {
+    init(workbenchHertz: Double) throws {
+        guard let decimal = WorkbenchClockDecimal(workbenchHertz) else {
+            throw PeriodicClockError.unsupportedFrequency
+        }
+        try self.init(numerator: decimal.numerator, denominator: decimal.denominator)
+    }
+}
+
+private extension LogicalClockTime {
+    // A Double with an unsupported decimal spelling still has an exact binary
+    // value. Compare its fractional significand by cross multiplication.
+    func isAtOrBeforeBinarySeconds(_ time: Double) -> Bool {
+        guard time >= 0 else { return false }
+        if time >= Double(UInt64.max) { return true }
+        let whole = UInt64(time)
+        if seconds != whole { return seconds < whole }
+        if numerator == 0 { return true }
+
+        let fraction = time - Double(whole)
+        if fraction == 0 { return false }
+        let shift = 52 - fraction.exponent
+        let mantissa = fraction.significandBitPattern | (1 << 52)
+        let significantBits = UInt64.bitWidth - numerator.leadingZeroBitCount
+        // Subnormal fractions (and any shift beyond this bound) are
+        // smaller than every positive fraction with a UInt64 denominator.
+        guard significantBits + shift <= 128 else { return false }
+        let left: (high: UInt64, low: UInt64)
+        if shift >= 64 {
+            left = (numerator << (shift - 64), 0)
+        } else {
+            left = (numerator >> (64 - shift), numerator << shift)
+        }
+        let right = denominator.multipliedFullWidth(by: mantissa)
+        return left.high == right.high ? left.low <= right.low : left.high < right.high
     }
 }

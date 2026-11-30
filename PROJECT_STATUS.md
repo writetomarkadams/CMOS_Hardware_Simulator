@@ -4,7 +4,7 @@
 **Platform:** macOS / SwiftUI / Xcode  
 **Repository:** https://github.com/writetomarkadams/CMOS_Hardware_Simulator  
 **Branch:** main  
-**Last updated:** 28 November 2026\
+**Last updated:** 30 November 2026\
 **Project root:** /Users/mark.adams/Documents/GitHub/CMOS_Hardware_Simulator
 
 Use this project root for all development. Leave the previous project location untouched.
@@ -130,7 +130,7 @@ The macOS app includes an AppIcon asset in Debug and Release. The built app keep
 
 - Add **CXO_DIP8** from **Sources and Indicators**. Right-click the symbol, choose **Set Frequency…**, enter a positive value and select **kHz** or **MHz**. The default is 1 MHz. The symbol displays the current setting, which persists through Save/Open, Undo/Redo and duplication.
 - Pin 1 is EN, pin 4 is GND, pin 5 is OUT and pin 8 is VCC. With valid power, EN HIGH or open runs the oscillator automatically. EN LOW makes OUT high impedance. In Explicit Power, wire VCC to +5 V and GND to ground.
-- The oscillator is an ideal 50% duty-cycle digital source. At high frequencies the simulator can show **Clock behind** and advance more slowly than wall-clock time. The configured frequency is applied in simulated time. KiCad import for CXO_DIP8 is outside this change.
+- The oscillator is an ideal 50% duty-cycle digital source. At high frequencies the simulator can show **Clock behind** and advance more slowly than wall-clock time. The configured frequency is applied in simulated time. KiCad imports CXO_DIP8 at 1 MHz by default or uses a valid kHz/MHz value stated in the schematic.
 
 ### Workbench oscilloscope
 
@@ -182,7 +182,7 @@ The macOS app includes an AppIcon asset in Debug and Release. The built app keep
 | NE555 | Digital latch plus ideal RC astable/monostable timing, active-LOW RESET, open-collector DISCH |
 | C_Polarized | Polarized capacitor, editable µF value; pin 1 positive / pin 2 negative |
 | C_Small | Non-polarized capacitor, editable nF value |
-| CD40106 | Six digital inverters using Schmitt-trigger symbols |
+| CD40106 | Six inverters with Schmitt hysteresis on recognised reset RC inputs and digital inversion otherwise |
 | CD4011 | Four NAND gates |
 | CD4027 | Two JK flip-flops, rising-edge clocking, asynchronous SET/RESET |
 | CD4060 | External-clock binary divider, falling-edge counting, asynchronous RESET |
@@ -333,9 +333,9 @@ and existing Workbench archive format.
 - **⌘Z / ⇧⌘Z** undo and redo additions, layout edits, completed wiring, deletion, component settings, power mode, and clearing.
 - Right-click configurable components to edit resistance, clock frequency, or LED colour.
 - Clock Source accepts positive numeric frequencies in Hz, kHz, or MHz, including fractional values.
-- Clock edges are processed in batches at the requested rate. Pending edges are retained when processing falls behind, and the Workbench displays a slowdown warning.
+- Clock edges are processed in bounded batches. Supported exact periodic edges with one deadline publish together before settling. Pending edges retain their deadlines when processing falls behind, and the Workbench displays a slowdown warning.
 - A timed 32,768 Hz → CD4060 → CD4027 check produced approximately one output cycle per second.
-- CXO-DIP8 was replaced by the configurable Clock Source.
+- The configurable manual Clock Source and the automatic CXO_DIP8 oscillator are both available.
 - Labelled Open and Save buttons remain in the file bar. File menu commands act on the focused Workbench window and are disabled while its library, value editor, or file dialog is open.
 - **File → Save… (⌘S)** saves a Workbench JSON file. **File → Open… (⌘O)** opens it. The Open picker also accepts older Workbench files with a non-JSON extension; file contents are validated before replacing the circuit.
 - Files preserve components, package identities, positions, rotations, wires, junctions, switch states, resistance values, LED colours, clock frequencies, power mode, and component appearance.
@@ -468,6 +468,8 @@ The following datasheet values are reference data only. On-characteristics use 2
 
 ## 6. Verification and Current Milestone
 
+Phase 5E.2R verified checkpoint `eaef1c4258968bcfc282179b21f4c8e101e68880` on 30 November 2026. Local main and live GitHub main matched at entry. Native ARM64 Debug passed 357 tests across 63 suites and 682 executions, with zero failures or skips. All 342 accepted test identities and 445 accepted parameterized argument identities were preserved. The current suite contains 448 argument identities. The standard Release build contains ARM64 and Intel slices. See [Phase 5E.2R evidence](docs/history/PHASE_HISTORY.md#phase-5e2r--post-update-baseline-reconciliation).
+
 On 25 November 2026, the macOS build and full Xcode suite passed 189 tests across 216 executions, with zero failures or skips. The suite covered clock sources and edge handling, navigation, axial markings and pin geometry, TO-92 pin mapping and rotation, archive compatibility, 2N3904 and BC547B switching and DC fixtures, 2N3906 digital switching and DC isolation, and all four input combinations of the diode–transistor AND fixture. The app icon was verified in the built bundle. The suite did not include a manual visual or pointer-interaction pass.
 
 On 21 November 2026 the macOS build and full Xcode suite passed with the grid-aligned pin geometry. Added coverage checks the library’s pin identity and grid positions through all four rotations, the CD4510 and CD40106 pin mapping, zoomed hit targets from 25–400%, crossing and marker visibility, imported mirrored pin positions and coincident pin contacts, and preservation of explicit bends and electrical connections across move, rotation, save/open and undo. Native checks wired the reference symbols by mouse at 25%, added a junction at 400%, and verified marker changes and continued connectivity when rotating and dragging the inverter.
@@ -509,12 +511,11 @@ Check commit and push status before switching Macs.
   flip-flop control uncertainty. Phase 4E covers CD4511 and CD4543
   display latch and output-control uncertainty. Phase 4F covers SN74LS90,
   SN74LS92 and SN74LS93 asynchronous reset and preset uncertainty.
-- Phase 5 reviews uncertain clock transitions and simultaneous edge ordering.
-  Existing edge detection recognises definite LOW→HIGH and HIGH→LOW transitions.
+- Phase 5B and 5D include receiver-local X/Z clock histories for the migrated models. Phase 5E.3a groups supported exact periodic deadlines in the Workbench. Phase 5C cross-device lifecycle work is deferred.
 - Phase 6 reviews simulation convergence and feedback loops.
-- RC simulation is limited to the standard NE555 astable and monostable networks described above and the supply-coupled CD40106 power-on reset network. Standalone or arbitrary RC networks, multiple timing capacitors, extra timing-node loads, routing through analog switches, leakage, ESR, tolerances, saturation voltage and general analog node voltages are not modelled. Unsupported timing wiring produces an orange warning and X (except asserted RESET still forces LOW).
+- RC simulation is limited to the standard NE555 astable and monostable networks described above and the supply-coupled CD40106 power-on reset network. Standalone or arbitrary RC networks, multiple timing capacitors, extra timing-node loads, routing through analog switches, leakage, ESR, tolerances, saturation voltage and general analog node voltages are not modelled. Unsupported NE555 timing wiring produces a warning and X unless RESET is asserted. Unsupported CD40106 reset wiring produces a warning and falls back to digital input evaluation.
 - Leave CONT open or bypass it to GND with a capacitor. Externally driven control voltages remain unsupported and produce X unless RESET is asserted. C_Small may be reversed; reversed C_Polarized timing capacitors are rejected. Timing resistor supply and capacitor reference connections require actual +5 V/GND rail sources, even in Automatic Power mode.
-- Recognised timing capacitors start at 0 V after circuit rewiring/reopening or power restoration; retained real-world charge is not modelled. Value edits preserve the current ideal voltage. RC timing-node voltages are used internally by the timer, not exported as general analog pin readings. Capacitors otherwise remain open circuits in digital simulation.
+- Recognised timing capacitors start at 0 V after circuit rewiring/reopening or power restoration; retained real-world charge is not modelled. Value edits preserve the current ideal voltage. Recognised timing-node voltages are available to scope probes. General analog pin readings are outside these models. Capacitors otherwise remain open circuits in digital simulation.
 - CD4060 supports an external digital clock. Its RC/crystal oscillator circuitry is not simulated.
 - CD40106 applies typical Schmitt thresholds (VP 2.9 V, VN 1.9 V) only to inputs driven by a recognised supply-coupled RC reset network. Digital inputs are plain inversion, and minimum/maximum thresholds are not modelled.
 - The discrete DC operating-point model covers mixed diode and grounded-emitter transistor networks. General analog analysis, propagation delays, leakage, and back-powering remain future work.
@@ -554,13 +555,75 @@ The Phase 4–5 verification logs, benchmarks and architecture-stop notes are in
 
 ### Phase 5D and Phase 5E.2 checkpoint
 
-The owner authorized publication of the accepted counter implementations, their regression tests, and the isolated logical-time foundation. The Phase 5D.3 Release exceptions remain in effect. Phase 5D.4 timing acceptance and the Phase 5D.5 larger real-time target remain open. Phase 5C lifecycle work remains deferred. The Phase 5E.2 verification above is the restart baseline.
+The owner authorized publication of the accepted counter implementations, their regression tests, and the isolated logical-time foundation. The Phase 5D.3 Release exceptions remain in effect. Phase 5D.4 timing acceptance and the Phase 5D.5 larger real-time target remain open. Phase 5C lifecycle work remains deferred. The latest scheduler verification below records the restart point.
 
-**Next development task: Phase 5E.3 — Simultaneous periodic event grouping, processed-time ownership and edit barriers.**
+**Phase 5E.3a — Simultaneous periodic event grouping, processed-time ownership and edit barriers**
 
-Phase 5E.3 has not started.
+Supported exact periodic sources publish coincident changes together before settling. Workbench processes deadlines at the inclusive horizon and applies active edits at the processed frontier. Pending later deadlines keep their original time. The two RC models keep Double timing and settle before periodic publication at a shared target. Unsupported legacy rate or epoch combinations retain indexed Double scheduling and single-source delivery.
+
+Native ARM64 Debug passed 364 tests across 64 suites and 692 executions, with zero failures or skips. All 357 baseline tests and 448 argument identities are preserved. The standard universal Release application built ARM64 and Intel slices with the approved macOS 27.0 deployment target. Details are in [Phase 5E.3a](docs/history/PHASE_HISTORY.md#phase-5e3a--simultaneous-periodic-event-grouping-processed-time-ownership-and-edit-barriers). General mixed-domain exact timing, Phase 5C lifecycle work and the open Phase 5D performance requirements remain outstanding.
 
 ### Clock integration track (30 November 2026)
 
 - Supply-coupled power-on reset, CD40106 hysteresis, the 2×8 IDC header and CXO_DIP8 import are implemented and covered by tests (see section 5 and Native KiCad schematic import).
-- Open: rotary encoder SW1 import and emulation, debounce RC networks, and the oscillator frequency being stored on the workbench rather than the component.
+- Open: rotary encoder SW1 import and emulation, debounce RC networks, and future frequency-ownership work. Workbench remains the source of persisted frequency metadata.
+
+### Phase 5E.3b — Scheduler acceptance and performance verification
+
+**Formal acceptance remains open.** WORK main and live GitHub main matched `010d9b4be46e089598955afcd86e40707028bcaa` at entry. The Phase 5E.3a scheduler and incoming presettable-counter test correction were preserved. Native ARM64 Debug passed 364 tests, 64 suites and 692 executions, with zero failures or skips and all 453 parameterized argument identities preserved. Universal Release built ARM64 and Intel. The test target uses macOS 27.0. Both Release app slices advertise a macOS 14.0 minimum.
+
+The independent oracle matched all 428 exact deliveries in 200 groups in both arm orders. Two additional counterexamples strand work at the requested horizon. An exact deadline can be blocked by its rounded presentation timestamp. An ineligible exact event can also block an eligible legacy event with the same projected time. A live rewiring witness shows the stranded exact edge later advancing a counter on the new wiring.
+
+Release timings exceeded the 5% limit in both orders for single-source, scoped single-source, independent-source and legacy fallback workloads. Equivalent wired and mixed RC fixtures remained within 5%. The two-display fixture ran at 1.075–1.099× real time. The larger fixture remained at 0.504–0.513×. Prior Phase 5D.3 exceptions, Phase 5D.4 timing acceptance, Phase 5D.5 real-time work and Phase 5C deferral retain their recorded status.
+
+**Restart point** — Resolve the horizon, mixed-source eligibility and active-edit witnesses in a focused correctness pass. Re-run the directed traces, then remeasure the confirmed scheduler overhead in a narrowly scoped Phase 5E.3c. Keep existing RC-first ordering and resolve the app deployment target separately. Phase 5E.4 has not started. See [Phase 5E.3b verification](docs/history/PHASE_HISTORY.md#phase-5e3b--scheduler-acceptance-and-performance-verification) for evidence and the acceptance matrix.
+
+### Phase 5E.3b.1 — Scheduler correctness corrections
+
+**The directed correctness requirements pass. Performance acceptance remains open.** At `010d9b4be46e089598955afcd86e40707028bcaa`, the retained witnesses reproduced the exact horizon stall, mixed exact/legacy obstruction and CD4017 replay after rewiring. The corrected scheduler admits events on their respective time axes, selects each domain's eligible minimum and delivers exact groups without a rounded timestamp veto. The active edit barrier drains due work on the original topology and rejects edits while a budget leaves due work outstanding. Equivalent rebuilds and future deadlines preserve their pending identities.
+
+Native ARM64 Debug passed 372 tests across 64 suites and 703 executions, with zero failures or skips. All 364 baseline tests and 453 argument identities remain. The independent reference again matched 428 deliveries in 200 groups in both arm orders. Universal Release built ARM64 and Intel. Deployment targets remain as configured.
+
+The existing RC-first ordering, derived propagation and scope acquisition passed the directed checks. General exact mixed-domain timing remains deferred. The targeted performance sanity check does not close the Phase 5E.3b performance findings. Phase 5D exceptions and outstanding requirements and the Phase 5C deferral remain in effect.
+
+**Restart point** — Await authorization for narrowly scoped Phase 5E.3c performance work against this corrected baseline. Start with the measured frontier and source selection costs. Phase 5E.3c and Phase 5E.4 have not started. See [the detailed verification](docs/history/PHASE_HISTORY.md#phase-5e3b1--scheduler-correctness-corrections).
+
+### Phase 5E.3c — Targeted scheduler performance
+
+At the corrected local `010d9b4` baseline, native ARM64 Debug reproduced 372 tests, 64 suites and 703 executions. The standalone frontier and selection optimizations produced repeatable gains and were retained. The independent integral-deadline shortcut passed the rational oracle and showed no repeatable speedup. Production deadline advancement remains unchanged.
+
+With the retained work combined, matched ARM64 Release median elapsed times fell 52.6–53.1% for legacy fallback, 22.2–23.1% for independent clocks and 16.5–18.7% for four tied clocks. The wired CD4060/CD4027 and mixed RC workloads remained within 2.5% of the corrected baseline. Event, group and settle counts matched. Formal performance acceptance across the earlier matrix remains open.
+
+The combined native Debug run passed 373 tests across 64 suites and 704 executions with zero failures or skips. All 372 prior test identities and 459 argument identities were preserved. Universal Release succeeded. Live GitHub main had advanced to `88627e4` with separate supply-coupled reset changes. Phase 5E.3c was verified against the requested local baseline. Before installation, canonical main independently advanced to `88627e4`. The optimized scheduler and those reset changes were then verified together. The updated checkout passed 375 tests, 64 suites and 706 executions, with all 459 argument identities and zero failures or skips. Universal Release succeeded on this checkout as well. No commit or push was made.
+
+**Restart point** — Preserve the verified local scheduler changes and the reset update at `88627e4`. Await further direction for broader performance acceptance and remaining timing work. The Phase 5D requirements and Phase 5C deferral remain in effect. Phase 5E.4 has not started. See [Phase 5E.3c verification](docs/history/PHASE_HISTORY.md#phase-5e3c--targeted-scheduler-performance).
+
+### Phase 5E.3d — Final periodic scheduler performance acceptance
+
+**Scheduler correctness and native regression pass. Historical performance acceptance remains open.** Local and live GitHub main matched `88627e4`. The complete native ARM64 Debug run preserved 375 tests, 64 suites and all 459 argument identities across 706 executions, with zero failures or skips. Universal Release built ARM64 and Intel. Both app slices still advertise macOS 14.0 while the test target uses 27.0.
+
+The 720-trial matrix against `eaef1c4` found repeatable Release failures in standalone, scoped standalone, independent-source and legacy workloads. In Debug those four and scoped mixed RC failed. The Release divider and Debug unscoped mixed RC are inconclusive. The four tied-source configurations remain non-equivalent because the current scheduler delivers complete atomic groups.
+
+The Release divider ran at 2.916–3.052× real time. The two-display fixture ran at 1.090–1.118× across scope configurations. The larger fixture remained at 0.502–0.516×. Phase 5D exceptions and open requirements, the deployment investigation and Phase 5C deferral retain their existing status.
+
+**Restart point** — Await an owner decision on the remaining scheduler performance requirements. Correctness does not require another scheduler change before Phase 5E.4, but the historical performance gate has not passed. No scheduler or model changes were made in this phase. Phase 5E.4 has not started. See [Phase 5E.3d verification](docs/history/PHASE_HISTORY.md#phase-5e3d--final-periodic-scheduler-performance-acceptance).
+
+## Phase 5E.3 — Owner-approved checkpoint
+
+The owner approved retaining the verified periodic scheduler and
+deferred its outstanding performance requirements to Phase 6. The
+historical 5% requirement remains in force. The Phase 5E.3d failures
+and inconclusive results retain their recorded classifications. No
+performance waiver or acceptance pass was granted.
+
+The approved checkpoint includes the scheduler, its regression
+coverage and verification history. The incoming HOME supply-coupled
+reset changes at `88627e4` are included through the parent commit.
+Source checksums matched the tested snapshot. Native ARM64 Debug
+passed 375 tests across 64 suites and 706 executions. All 459
+parameterized argument identities were preserved, with zero failures
+or skips. Standard Release built ARM64 and Intel.
+
+Phase 5C and Phase 5D requirements, the larger-circuit real-time
+target and the macOS deployment-target investigation remain open
+as previously recorded. Phase 5E.4 awaits separate owner instruction.
