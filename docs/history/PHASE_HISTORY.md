@@ -3696,3 +3696,17 @@ or skips. Standard Release built ARM64 and Intel.
 Phase 5C and Phase 5D requirements, the larger-circuit real-time
 target and the macOS deployment-target investigation remain open
 as previously recorded. Phase 5E.4 awaits separate owner instruction.
+
+## Functional recovery checkpoint — Archived CD4510 startup
+
+### Confirmed regressions
+
+The original six-digit archive passed startup and the first minute rollover at `af137a7`. Its immediate successor, `06bb45b`, admitted a possible asynchronous preset while the hours-units preset enable was still provisional during opening. Its successor, `5fd69b1`, seeded both possible previous clock levels from provisional Z. The subsequent idle HIGH carry could therefore count as a rising edge on seconds tens before the first user tick.
+
+### Correction and verification
+
+Archive loading now lets the CD4510s present their initial outputs while the derived nets settle. The next pass samples the settled controls and seeds clock history without replaying the initial carry establishment as an edge. Normal four-state counter evaluation is preserved. The new regression tests cover actual ripple wiring with preset feedback and genuine floating inputs after startup.
+
+The unchanged owner archives passed the targeted native ARM64 Debug tests. Every checked counter and display value matched from startup through second 122. The six-digit clock reached 00:02:02 and the two-digit circuit wrapped from 99 to 00. Twenty-one targeted tests passed. One full native ARM64 Debug run passed 398 tests in 69 suites and 729 executions with zero failures or skips. All 396 prior test identities and 459 parameterized argument identities were preserved.
+
+The owner manually confirmed zero initialization on both originals, 00–99 counting on the two-digit circuit, and 00–59 seconds with successful seconds-to-minutes carry on the six-digit clock. Minutes-to-hours and 12/24-hour rollover were outside this acceptance. Prior requirements and deferrals remain in force.

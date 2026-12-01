@@ -125,7 +125,10 @@ final class SimulationEngine {
 
     // Evaluate until all logic states become stable.
     @discardableResult
-    func settle() -> Bool {
+    func settle(establishingCounterInputs: Bool = false) -> Bool {
+        // On archive load the CD4510s have initial counts, while their
+        // derived clocks and preset drivers have yet to settle.
+        var establishing = establishingCounterInputs && components.contains { $0 is CD4510 }
 
         // Unwired switch terminals still belong to the electrical island when closed.
         var electricalNets = nets
@@ -180,7 +183,7 @@ final class SimulationEngine {
                 clockLinks = links
             }
             clockDistribution.capture()
-            onEvaluationPass?()
+            if !establishing { onEvaluationPass?() }
             for component in components where !modeled.contains(ObjectIdentifier(component)) {
                 let id = ObjectIdentifier(component)
                 let wasAlreadyUnpowered = !inheritedUnpoweredChips.isEmpty && inheritedUnpoweredChips.remove(id) != nil
@@ -196,7 +199,9 @@ final class SimulationEngine {
                     if !(chip is any SwitchedConnectivity) { chip.disableOutputs() }
                 } else {
                     unpoweredChips.remove(id)
-                    if let upper = component as? Transistor, let lower = lowerTransistorByUpper[id] {
+                    if establishing, let counter = component as? CD4510 {
+                        counter.driveStartupOutputs()
+                    } else if let upper = component as? Transistor, let lower = lowerTransistorByUpper[id] {
                         let emitter = lower.pin(.emitter)
                         let lowerIsOff = emitter.supplyRail == .ground && emitter.state == .low &&
                             lower.pin(.base).state == .low
@@ -212,7 +217,11 @@ final class SimulationEngine {
                 changed = true
                 break
             }
-            if !changed && !clockDistribution.hasPendingPublication { return true }
+            if !changed && !clockDistribution.hasPendingPublication {
+                if !establishing { return true }
+                // Apply the settled controls and seed clocks on the next pass.
+                establishing = false
+            }
 
             resolve(electricalNets, links: links)
         }

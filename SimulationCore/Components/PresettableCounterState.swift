@@ -59,7 +59,19 @@ struct PresettableCounterState {
             update(inputs, sample: nil, controlsChanged: true)
         }
         lastInputs = inputs
+        driveOutputs(pins)
+    }
 
+    /// Establish the initial drives without consuming provisional controls.
+    func driveStartupOutputs(_ pins: [Int: Pin]) {
+        var preview = self
+        let inputs = Inputs(reset: .low, enablePreset: .low, carryIn: pins[5]!.state,
+                            direction: pins[10]!.state, preset: [])
+        preview.update(inputs, sample: nil, controlsChanged: true)
+        preview.driveOutputs(pins)
+    }
+
+    private func driveOutputs(_ pins: [Int: Pin]) {
         if let count {
             for (bit, number) in Self.outputPins.enumerated() {
                 pins[number]!.drive(count & (1 << bit) == 0 ? .low : .high)

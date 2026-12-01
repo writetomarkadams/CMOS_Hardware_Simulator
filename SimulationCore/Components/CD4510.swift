@@ -46,6 +46,10 @@ final class CD4510: LogicComponent {
         counter.powerDidFail()
     }
 
+    func driveStartupOutputs() {
+        counter.driveStartupOutputs(pins)
+    }
+
     func evaluate() {
         counter.evaluate(pins)
     }

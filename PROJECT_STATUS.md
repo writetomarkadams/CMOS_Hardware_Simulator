@@ -627,3 +627,11 @@ or skips. Standard Release built ARM64 and Intel.
 Phase 5C and Phase 5D requirements, the larger-circuit real-time
 target and the macOS deployment-target investigation remain open
 as previously recorded. Phase 5E.4 awaits separate owner instruction.
+
+### Functional recovery checkpoint — Archived CD4510 startup
+
+The original `12-24_Clock.json` and `2_counter_Circuit.json` reproduced two startup regressions. At `06bb45b`, provisional preset enable made the hours-units count indeterminate. At `5fd69b1`, initial derived carry establishment was interpreted as a possible clock edge and made seconds tens indeterminate. On archive open, CD4510 now establishes its initial drives before observing the settled preset and clock levels. Genuine operating X/Z behavior remains covered.
+
+Both unchanged owner archives passed the 21-test targeted run. The six-digit clock passed counter and display checks from 00:00:00 through 00:02:02. The two-digit circuit passed through 99→00. The full native ARM64 Debug run passed 398 tests across 69 suites and 729 executions, preserving all 396 previous test and 459 parameterized argument identities with zero failures or skips.
+
+The owner manually confirmed that both circuits initialize at zero, the two-digit circuit counts 00–99, and the six-digit clock counts 00–59 seconds and increments minutes on rollover. Minutes-to-hours carry and 12/24-hour rollover verification remain outstanding. Other outstanding work and deferrals remain in force.

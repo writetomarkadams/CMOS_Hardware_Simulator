@@ -666,7 +666,7 @@ final class Workbench {
         }
     }
 
-    private func restore(_ edit: Edit) {
+    private func restore(_ edit: Edit, establishingCounterInputs: Bool = false) {
         pendingPlacementID = nil
         revision = edit.revision
         document = edit.document
@@ -693,7 +693,7 @@ final class Workbench {
         nextPartID = edit.nextPartID
         nextChipNumber = edit.nextChipNumber
         nextWireID = edit.nextWireID
-        rebuildNets()
+        rebuildNets(establishingCounterInputs: establishingCounterInputs)
     }
 
     func setComponentAppearance(_ appearance: ComponentAppearance) {
@@ -1554,7 +1554,8 @@ final class Workbench {
                      clockFrequencies: loaded.frequencies, ledColours: loaded.colours, resistances: [], capacitances: [],
                      scopeProbes: loaded.scopeProbes, nextPartID: (loaded.parts.map(\.id).max() ?? 0) + 1,
                      nextChipNumber: loaded.nextChipNumber,
-                     nextWireID: (archive.wires.map(\.id) + Array(archive.junctions.keys)).max().map { $0 + 1 } ?? 1))
+                     nextWireID: (archive.wires.map(\.id) + Array(archive.junctions.keys)).max().map { $0 + 1 } ?? 1),
+                establishingCounterInputs: true)
     }
 
     @discardableResult
@@ -1595,7 +1596,7 @@ final class Workbench {
         netsByTerminal[terminal]
     }
 
-    private func rebuildNets(removedWires: [WorkbenchWire] = []) {
+    private func rebuildNets(removedWires: [WorkbenchWire] = [], establishingCounterInputs: Bool = false) {
         engine = SimulationEngine(preservingClockSamplesFrom: engine)
         engine.automaticallyPowerChips = powerMode == .automatic
         var registered: Set<ObjectIdentifier> = []
@@ -1653,7 +1654,7 @@ final class Workbench {
             scopeProbes = validProbes
         }
         refreshScopeReaders()
-        settle()
+        settle(establishingCounterInputs: establishingCounterInputs)
     }
 
     var nextScopeChannel: Int? {
@@ -1738,8 +1739,8 @@ final class Workbench {
         scope.capture(at: time) { scopeReaders[$0]?(stable) }
     }
 
-    private func settle() {
-        isStable = engine.settle()
+    private func settle(establishingCounterInputs: Bool = false) {
+        isStable = engine.settle(establishingCounterInputs: establishingCounterInputs)
         synchronizeOscillators(oscillatorParts)
         updateClockStatus()
         publishReadings()
