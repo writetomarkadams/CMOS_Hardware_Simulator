@@ -562,7 +562,8 @@ final class Workbench {
     var circuitRevision: UUID { revision }
     var documentURL: URL? { document.url }
     var isDirty: Bool { revision != document.savedRevision }
-    var hasCircuit: Bool { !parts.isEmpty || !schematicMarks.isEmpty }
+    var documentFilename: String { documentURL?.lastPathComponent ?? "Untitled" }
+    var hasCircuit: Bool { !parts.isEmpty || !wires.isEmpty || !junctions.isEmpty || !schematicMarks.isEmpty }
 
     private func startDocument(at url: URL? = nil, clean: Bool) {
         document = Document(url: url, savedRevision: clean ? revision : UUID())
@@ -1228,7 +1229,37 @@ final class Workbench {
     func removeParts(_ ids: Set<Int>) {
         guard parts.contains(where: { ids.contains($0.id) }) else { return }
         guard recordEdit() else { return }
-        removeClocks { source in parts.contains { ids.contains($0.id) && $0.component === source } }
+        let removed = parts.filter { ids.contains($0.id) }
+        let wiredPins = Set(wires.flatMap { [$0.first, $0.second] })
+        var replacements: [WorkbenchTerminal: WorkbenchTerminal] = [:]
+        for part in removed {
+            let position = positions[part.id] ?? CGPoint(x: 20, y: 20)
+            let turns = rotations[part.id, default: 0]
+            let imported = part.importedSymbol != nil
+            let layout = SchematicPartGeometry(part: part, turns: turns, appearance: componentAppearance)
+            for number in part.pins.keys.sorted() {
+                let pin = WorkbenchTerminal(partID: part.id, pinNumber: number)
+                guard wiredPins.contains(pin) else { continue }
+                // Archived endpoints for hidden pins still need an independent junction.
+                let point = layout.location(of: number, at: position, turns: turns, imported: imported)
+                    ?? layout.canvasOrigin(at: position, imported: imported)
+                junctions[nextWireID] = point
+                replacements[pin] = .junction(nextWireID)
+                nextWireID += 1
+            }
+        }
+        wires = wires.map { wire in
+            guard replacements[wire.first] != nil || replacements[wire.second] != nil else { return wire }
+            return WorkbenchWire(id: wire.id, first: replacements[wire.first] ?? wire.first,
+                                 second: replacements[wire.second] ?? wire.second, bends: wire.bends,
+                                 netName: wire.netName, sourceRoute: wire.sourceRoute, colour: wire.colour)
+        }
+        for (channel, probe) in scopeProbes {
+            if let terminal = probe.terminal, let junction = replacements[terminal] {
+                scopeProbes[channel] = .netPin(junction)
+            }
+        }
+        removeClocks { source in removed.contains { $0.component === source } }
         for id in ids {
             positions.removeValue(forKey: id)
             rotations.removeValue(forKey: id)
@@ -1239,22 +1270,7 @@ final class Workbench {
             cancelWire()
         }
         parts.removeAll { ids.contains($0.id) }
-        let originalWires = wires
-        let affected = Set(wires.filter { ids.contains($0.first.partID) || ids.contains($0.second.partID) }
-            .flatMap { [$0.first, $0.second] }.filter(\.isJunction).map(\.pinNumber))
-        wires.removeAll { ids.contains($0.first.partID) || ids.contains($0.second.partID) }
-        if !affected.isEmpty {
-            let orphans = Set(junctionGroups().filter {
-                !$0.junctions.isDisjoint(with: affected) && $0.endpoints.allSatisfy(\.isJunction)
-            }.flatMap { $0.wires.map(\.id) })
-            wires.removeAll { orphans.contains($0.id) }
-        }
-        pruneJunctions()
-        if !wires.contains(where: { $0.id == selectedWireID }) {
-            selectedWireID = nil
-        }
-        let remainingIDs = Set(wires.map(\.id))
-        rebuildNets(removedWires: originalWires.filter { !remainingIDs.contains($0.id) })
+        rebuildNets()
     }
 
     func removeWire(_ id: Int) {

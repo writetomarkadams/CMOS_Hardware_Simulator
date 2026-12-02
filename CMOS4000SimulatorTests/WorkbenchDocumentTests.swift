@@ -281,6 +281,33 @@ struct WorkbenchDocumentTests {
         #expect(!bench.isDirty)
     }
 
+    @Test func filenameFollowsSuccessfulFileOperationsOnly() throws {
+        let bench = Workbench()
+        let source = temporaryFile()
+        let renamed = temporaryFile()
+        defer {
+            try? FileManager.default.removeItem(at: source)
+            try? FileManager.default.removeItem(at: renamed)
+        }
+        #expect(bench.documentFilename == "Untitled")
+        bench.add("LED", component: WorkbenchLED())
+        try bench.save(to: source)
+        #expect(bench.documentFilename == source.lastPathComponent)
+        bench.add("LED", component: WorkbenchLED())
+        #expect(bench.isDirty)
+        #expect(!WorkbenchFileWorkflow().permitsLeaving(bench, decide: { .cancel }, save: { false }))
+        #expect(throws: (any Error).self) { try bench.save(to: source.appendingPathComponent("missing.json")) }
+        #expect(bench.documentFilename == source.lastPathComponent)
+        #expect(bench.isDirty)
+        try bench.save(to: renamed)
+        #expect(bench.documentFilename == renamed.lastPathComponent)
+        #expect(!bench.isDirty)
+        let archive = try JSONDecoder().decode(WorkbenchArchive.self, from: Data(contentsOf: source))
+        try bench.open(archive, at: source)
+        #expect(bench.documentFilename == source.lastPathComponent)
+        #expect(!bench.isDirty)
+    }
+
     @Test func openingAndReplacingKeepDocumentDestinationsSeparate() throws {
         let bench = Workbench()
         bench.add("LED", component: WorkbenchLED())

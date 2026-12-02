@@ -28,10 +28,10 @@ private struct WorkbenchNavigationSettings: View {
                 }
             }
             Text(style == .kiCad
-                 ? "Scroll vertically to zoom and horizontally to pan."
-                 : "Scroll in any direction to pan. Command-scroll to zoom.")
+                 ? "Use a mouse wheel to zoom vertically or pan horizontally."
+                 : "Use a mouse wheel to pan in either direction.")
                 .foregroundStyle(.secondary)
-            Text("Pinch to zoom. Middle-drag or hold Space and drag to pan.")
+            Text("Swipe with two fingers or use Middle-drag or Space-drag to pan. Pinch or Command-scroll to zoom.")
                 .foregroundStyle(.secondary)
         }
         .padding(20)

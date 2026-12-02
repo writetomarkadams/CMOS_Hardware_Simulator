@@ -3697,6 +3697,34 @@ Phase 5C and Phase 5D requirements, the larger-circuit real-time
 target and the macOS deployment-target investigation remain open
 as previously recorded. Phase 5E.4 awaits separate owner instruction.
 
+## Workbench GUI checkpoint — 2 December 2026
+
+The Workbench supports two-axis and diagonal trackpad panning, automatic fit
+on archive Open, and a labelled **Fit Circuit** toolbar button. Fit uses the
+visible canvas and the complete circuit bounds without editing wiring or
+coordinates. The title tracks the current filename or Untitled and uses the
+native macOS unsaved-edit indicator. Deleting a part retains each attached
+wire and replaces disconnected pins with reconnectable junctions.
+
+The validated Golden Master is the audited upload `AND_gate_12-24_Clock.json`
+with SHA-256 `f6c6fd07bca28161a9278b367cb7c4a79fad85fa79f5bfcc6f8d82f3c2bf324e`.
+The static audit verified all 369 wires, 738 endpoint references, 144
+junctions and 110 nets. Native ChipSim ran the unchanged archive at 10 Hz
+and verified seconds and minutes carry, the 12-hour wrap from 12:59:59 to
+01:00:00, and the 24-hour wrap from 23:59:59 to 00:00:00.
+
+The checkpoint's native arm64 build completed and 44 focused tests passed.
+The native UI verified automatic and manual fit, filename updates, cancellation
+of Open and Save As, and reopening an edited archive with detached wires. A
+disposable Golden Master copy kept all 369 wires when a CD4511 was deleted.
+The automated check reconnected all 16 pins to a replacement and verified
+seconds-to-minutes carry. The original archive was preserved byte for byte.
+Panning axes and zoom levels were covered in tests. Physical diagonal
+trackpad input was not exercised.
+
+**Outstanding** — The verified zoom gesture is trackpad pinch. Mouse-based
+zoom remains open for a later change.
+
 ## Functional recovery checkpoint — Archived CD4510 startup
 
 ### Confirmed regressions

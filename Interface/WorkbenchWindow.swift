@@ -34,7 +34,7 @@ final class WorkbenchFileWorkflow {
     func permitsLeaving(_ bench: Workbench) -> Bool {
         permitsLeaving(bench, decide: {
             let alert = NSAlert()
-            let name = bench.documentURL?.lastPathComponent ?? "Untitled"
+            let name = bench.documentFilename
             alert.messageText = "Do you want to save the changes to “\(name)”?"
             alert.informativeText = "Your changes will be lost if you don’t save them."
             alert.addButton(withTitle: "Save")

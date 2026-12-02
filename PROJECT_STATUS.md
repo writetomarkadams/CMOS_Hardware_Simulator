@@ -66,6 +66,17 @@ The macOS app includes an AppIcon asset in Debug and Release. The built app keep
 - Save writes to the current JSON archive. Untitled circuits open a native Save As panel, and File → Save As… can choose a new destination for a named circuit. Clear starts a clean untitled workbench. A KiCad replacement starts an edited untitled workbench. Adding an import to the current circuit counts as an edit.
 - On 21 November 2026, all 118 macOS Xcode tests passed. Native checks covered window close via ⌘W, quit with multiple workbench windows, Save As cancellation, save before clear, reopening the saved archive, and cancelling or confirming a KiCad replacement.
 
+### Workbench GUI checkpoint (2 December 2026)
+
+- Two-finger trackpad scrolling pans horizontally, vertically and diagonally. Opening an archive centres and fits the complete circuit, including junctions and routed wires. **Fit Circuit** repeats the operation without editing the archive.
+- The Workbench title shows the archive filename or Untitled. Open and Save As update the title on success. Unsaved circuit edits use the native macOS indicator.
+- Deleting a component leaves reconnectable junctions at its wired pins. Wire routes, colours and independent nets are preserved through save and reopen.
+- **Validated Golden Master** — `AND_gate_12-24_Clock.json`, SHA-256 `f6c6fd07bca28161a9278b367cb7c4a79fad85fa79f5bfcc6f8d82f3c2bf324e`. The read-only audit verified 369 wires, 738 endpoint references, 144 junctions and 110 nets. Native ChipSim at the saved 10 Hz verified seconds and minutes carry, `12:59:59 → 01:00:00`, and `23:59:59 → 00:00:00`.
+- The native arm64 build and 44 focused tests passed. A disposable Golden Master copy retained all 369 wires when a CD4511 was deleted. Reconnecting its 16 pins to a replacement restored the display path and passed the seconds-to-minutes rollover test.
+- **Open issue** — Trackpad pinch is the verified gesture for zoom. Mouse-based zoom remains outstanding and will be addressed separately.
+
+See [the Workbench GUI checkpoint](docs/history/PHASE_HISTORY.md#workbench-gui-checkpoint--2-december-2026).
+
 ### Workbench layout and navigation
 
 - The dotted canvas fills the workbench between two 40-point icon strips. The left strip offers Select (V), Wire (W), Add Part (A), Rotate, Zoom and Fit. Pin clicks start wires by default. Select mode cancels an unfinished wire and reserves canvas actions for selection. The right strip opens the Wire List and Oscilloscope, which are also available under View. The top bar keeps labelled Open, Save and Import buttons, and the bottom strip shows wiring hints, zoom, simulation status and power mode. The native menus retain the existing commands and shortcuts.

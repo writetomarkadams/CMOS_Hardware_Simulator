@@ -154,6 +154,8 @@ struct WorkbenchSelectionTests {
         bench.joinWire(wire.id, at: point(100, 100), before: [point(80, 100)], after: [])
         let junction = try #require(bench.junctions.first)
         bench.removeParts([2, 3])
+        #expect(bench.wires.count == 3)
+        for id in bench.wires.dropFirst().map(\.id) { bench.removeWire(id) }
         try #require(bench.wires.count == 1)
 
         let archive = try bench.copyParts([1])

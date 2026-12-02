@@ -45,11 +45,11 @@ struct WorkbenchViewportTests {
         viewport.pan(x: 128, y: 72)
         let bend = CGPoint(x: -40, y: 60)
         let pointer = viewport.screenPoint(at: bend)
-        let mode = WorkbenchNavigationStyle.kiCad.scrollMode(x: 0.2, y: 3, command: false)
-        mode.apply(x: 0.2, y: 3, precise: true, momentum: false, at: pointer, to: &viewport)
+        let mode = WorkbenchNavigationStyle.kiCad.scrollMode(x: 0.2, y: 3, precise: false, command: false)
+        mode.apply(x: 0.2, y: 3, precise: false, momentum: false, at: pointer, to: &viewport)
 
         #expect(mode == .zoom)
-        #expect(viewport.scale > 1 && viewport.scale < 1.1)
+        #expect(viewport.scale > 1 && viewport.scale < 2)
         #expect(WorkbenchWire.snap(viewport.worldPoint(at: pointer)) == bend)
         let projected = viewport.screenPoint(at: bend)
         #expect(abs(projected.x - pointer.x) < 0.000001)
@@ -65,18 +65,54 @@ struct WorkbenchViewportTests {
     @Test func scrollStylesPanInScreenCoordinatesAndKeepCommandZoom() {
         var viewport = WorkbenchViewport()
         viewport.zoom(to: 2, around: .zero)
-        let horizontal = WorkbenchNavigationStyle.kiCad.scrollMode(x: -3, y: 0.2, command: false)
+        let horizontal = WorkbenchNavigationStyle.kiCad.scrollMode(x: -3, y: 0.2, precise: false, command: false)
         #expect(horizontal == .horizontalPan)
         horizontal.apply(x: -3, y: 0.2, precise: true, momentum: true, at: .zero, to: &viewport)
         #expect(viewport.origin == CGPoint(x: -3, y: 0))
 
         let macOS = WorkbenchNavigationStyle.macOS
-        let pan = macOS.scrollMode(x: 1, y: -2, command: false)
+        let pan = macOS.scrollMode(x: 1, y: -2, precise: false, command: false)
         #expect(pan == .pan)
         pan.apply(x: 1, y: -2, precise: false, momentum: false, at: .zero, to: &viewport)
         #expect(viewport.origin == CGPoint(x: 7, y: -20))
         #expect(viewport.scale == 2)
-        #expect(macOS.scrollMode(x: 1, y: -2, command: true) == .zoom)
+        #expect(macOS.scrollMode(x: 1, y: -2, precise: true, command: true) == .zoom)
+    }
+
+    @Test func preciseScrollPansInBothAxesInEitherNavigationStyle() {
+        for style in WorkbenchNavigationStyle.allCases {
+            for scale: CGFloat in [0.5, 2] {
+                var viewport = WorkbenchViewport()
+                viewport.zoom(to: scale, around: .zero)
+                for (x, y): (CGFloat, CGFloat) in [(0, 10), (-20, 0), (3, -8)] {
+                    let mode = style.scrollMode(x: x, y: y, precise: true, command: false)
+                    let previous = viewport.origin
+                    #expect(mode == .pan)
+                    mode.apply(x: x, y: y, precise: true, momentum: false, at: .zero, to: &viewport)
+                    #expect(viewport.origin == CGPoint(x: previous.x + x, y: previous.y + y))
+                    #expect(viewport.scale == scale)
+                }
+            }
+        }
+    }
+
+    @Test func fitRecoversAnOffscreenCircuitInASmallViewport() {
+        var viewport = WorkbenchViewport()
+        viewport.pan(x: 5000, y: -5000)
+        let bounds = CGRect(x: -4000, y: 1000, width: 6200, height: 3200)
+        let size = CGSize(width: 560, height: 320)
+        let fitWithoutLayout = viewport.fit(bounds, in: .zero)
+        #expect(!fitWithoutLayout)
+        #expect(viewport.origin == CGPoint(x: 5000, y: -5000))
+        let didFit = viewport.fit(bounds, in: size)
+        #expect(didFit)
+        #expect(viewport.scale < 0.25)
+        let topLeft = viewport.screenPoint(at: bounds.origin)
+        let bottomRight = viewport.screenPoint(at: CGPoint(x: bounds.maxX, y: bounds.maxY))
+        #expect(topLeft.x >= 27.99 && topLeft.y >= 27.99)
+        #expect(bottomRight.x <= size.width - 27.99 && bottomRight.y <= size.height - 27.99)
+        let center = viewport.screenPoint(at: CGPoint(x: bounds.midX, y: bounds.midY))
+        #expect(abs(center.x - size.width / 2) < 0.001 && abs(center.y - size.height / 2) < 0.001)
     }
 
     @Test func fitCentersOffsetBoundsWithPadding() {

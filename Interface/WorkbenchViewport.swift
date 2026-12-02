@@ -30,7 +30,7 @@ struct WorkbenchViewport {
     }
 
     mutating func zoom(to requested: CGFloat, around point: CGPoint) {
-        let clamped = min(4, max(0.25, requested))
+        let clamped = min(4, max(min(0.25, scale), requested))
         guard scale != clamped else { return }
         let anchor = worldPoint(at: point)
         scale = clamped
@@ -42,14 +42,17 @@ struct WorkbenchViewport {
         origin.y += y
     }
 
-    mutating func fit(_ bounds: CGRect, in size: CGSize) {
-        let inset: CGFloat = 28
-        guard size.width > inset * 2, size.height > inset * 2 else { return }
+    @discardableResult
+    mutating func fit(_ bounds: CGRect, in size: CGSize) -> Bool {
+        guard size.width > 0, size.height > 0, !bounds.isNull else { return false }
+        let inset = min(28, size.width / 4, size.height / 4)
         let requested = min((size.width - inset * 2) / max(1, bounds.width),
                             (size.height - inset * 2) / max(1, bounds.height))
-        scale = min(4, max(0.25, requested))
+        guard requested.isFinite, requested > 0 else { return false }
+        scale = min(4, requested)
         origin = CGPoint(x: size.width / 2 - bounds.midX * scale,
                          y: size.height / 2 - bounds.midY * scale)
+        return true
     }
 
     mutating func reveal(top: CGFloat) {
@@ -63,9 +66,10 @@ enum WorkbenchNavigationStyle: String, CaseIterable {
     case kiCad = "KiCad"
     case macOS = "macOS"
 
-    func scrollMode(x: CGFloat, y: CGFloat, command: Bool) -> WorkbenchScrollMode {
-        if command || (self == .kiCad && abs(y) >= abs(x)) { return .zoom }
-        return self == .kiCad ? .horizontalPan : .pan
+    func scrollMode(x: CGFloat, y: CGFloat, precise: Bool, command: Bool) -> WorkbenchScrollMode {
+        if command { return .zoom }
+        if precise || self == .macOS { return .pan }
+        return abs(y) >= abs(x) ? .zoom : .horizontalPan
     }
 }
 
@@ -266,7 +270,8 @@ struct WorkbenchNavigation: NSViewRepresentable {
                 return
             }
             guard x != 0 || y != 0 else { return }
-            let mode = scrollMode ?? style.scrollMode(x: x, y: y, command: event.modifierFlags.contains(.command))
+            let mode = scrollMode ?? style.scrollMode(x: x, y: y, precise: event.hasPreciseScrollingDeltas,
+                                                      command: event.modifierFlags.contains(.command))
             if !event.phase.isEmpty { scrollMode = mode }
             scroll?(mode, x, y, event.hasPreciseScrollingDeltas, false, point)
         }

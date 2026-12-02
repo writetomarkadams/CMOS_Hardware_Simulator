@@ -53,6 +53,7 @@ struct WorkbenchView: View {
     @State private var editingCapacitance: Capacitor?
     @State private var camera = WorkbenchViewport()
     @State private var circuitBounds: CGRect?
+    @State private var fitOnOpen = false
     @State private var viewportSize: CGSize = .zero
     @State private var occupiedBounds: [Int: CGRect] = [:]
     @State private var showingCircuitCheck = false
@@ -76,6 +77,12 @@ struct WorkbenchView: View {
         let anchor: CGPoint
         let outlines: [CGRect]
         let routes: [[CGPoint]]
+    }
+
+    private struct FitLayout: Equatable {
+        let requested: Bool
+        let viewport: CGSize
+        let bounds: CGRect?
     }
 
     private struct PartIdentity: Hashable {
@@ -122,6 +129,7 @@ struct WorkbenchView: View {
                 catch { return }
             }
         }
+        .navigationTitle("Circuit Workbench — \(bench.documentFilename)")
         .focusedSceneValue(\.workbenchActions, commands)
         .background(WorkbenchWindowBridge(bench: bench, isDirty: bench.isDirty))
         .task(id: bench.hasRunningClocks) {
@@ -175,11 +183,7 @@ struct WorkbenchView: View {
         }
         .onChange(of: bench.parts.map(\.id)) { _, ids in
             selectedParts.formIntersection(ids)
-            if ids.isEmpty {
-                camera = WorkbenchViewport()
-                circuitBounds = nil
-                occupiedBounds.removeAll()
-            }
+            if ids.isEmpty { occupiedBounds.removeAll() }
         }
     }
 
@@ -196,7 +200,7 @@ struct WorkbenchView: View {
                         .frame(width: frame.width, height: frame.height, alignment: .topLeading)
                         .backgroundPreferenceValue(CanvasBounds.self) { anchors in
                             wireLayer(anchors: anchors, pinLocations: pinLocations, movement: movement,
-                                      worldOrigin: worldOrigin)
+                                      worldOrigin: worldOrigin, viewport: viewport.size)
                         }
                         .overlay { pinMarkers(at: pinLocations, worldOrigin: worldOrigin) }
                         .environment(\.schematicZoom, camera.scale)
@@ -206,7 +210,7 @@ struct WorkbenchView: View {
                         .allowsHitTesting(placement == nil)
                 }
                 .overlay {
-                    if bench.parts.isEmpty {
+                    if !bench.hasCircuit {
                         Button("Add Part…", systemImage: "plus") { showingLibrary = true }
                             .buttonStyle(.bordered)
                     }
@@ -313,6 +317,8 @@ struct WorkbenchView: View {
             Button("Open…", systemImage: "folder") { chooseFile(importing: false) }
             Button(bench.documentURL == nil ? "Save…" : "Save", systemImage: "square.and.arrow.down") { saveCircuit() }
             Button("Import…", systemImage: "square.and.arrow.down.on.square") { chooseFile(importing: true) }
+            Button("Fit Circuit", systemImage: "arrow.up.left.and.arrow.down.right", action: fitCircuit)
+                .disabled(circuitBounds == nil)
             Spacer()
             Button("Check Circuit", systemImage: "checkmark.circle") {
                 showingCircuitCheck.toggle()
@@ -356,7 +362,7 @@ struct WorkbenchView: View {
                     .disabled(camera.scale <= 0.25)
                 stripButton("Fit Circuit", icon: "arrow.up.left.and.arrow.down.right", action: fitCircuit)
             }
-            .disabled(bench.parts.isEmpty)
+            .disabled(!bench.hasCircuit)
             Spacer(minLength: 0)
         }
         .padding(.vertical, 6)
@@ -704,6 +710,7 @@ struct WorkbenchView: View {
             selectedParts.removeAll()
             occupiedBounds.removeAll()
             camera = WorkbenchViewport()
+            fitOnOpen = false
             return true
         }
     }
@@ -729,8 +736,8 @@ struct WorkbenchView: View {
                     try bench.open(archive, at: url)
                     placement = nil
                     camera = WorkbenchViewport()
+                    fitOnOpen = bench.hasCircuit
                     selectedParts.removeAll()
-                    occupiedBounds.removeAll()
                 }
                 return true
             } catch {
@@ -1003,7 +1010,7 @@ struct WorkbenchView: View {
     }
 
     private func wireLayer(anchors: [CanvasItem: Anchor<CGRect>], pinLocations: [WorkbenchTerminal: CGPoint],
-                           movement: Workbench.Movement?, worldOrigin: CGPoint) -> some View {
+                           movement: Workbench.Movement?, worldOrigin: CGPoint, viewport: CGSize) -> some View {
         GeometryReader { geometry in
             let junctions = displayedJunctions(movement: movement)
             let location: (WorkbenchTerminal) -> CGPoint? = { endpoint in
@@ -1019,14 +1026,22 @@ struct WorkbenchView: View {
                 $0.sourceRoute == .pinAttachment && !visibleIDs.contains($0.id)
             }
             let dots = bench.junctionDots(visible: visibleWires, pinContacts: pinContacts, at: junctions)
+            let visibleEndpoints = Set(visibleWires.flatMap { [$0.first, $0.second] })
+            let junctionDegrees = Dictionary(grouping: bench.wires.flatMap { [$0.first, $0.second] }
+                .filter(\.isJunction), by: \.self)
+            let openEnds = junctionDegrees.keys.filter {
+                junctionDegrees[$0]?.count == 1 || !visibleEndpoints.contains($0)
+            }.sorted { $0.pinNumber < $1.pinNumber }
 
             let partBounds = anchors.compactMap { key, anchor -> (Int, CGRect)? in
                 guard case .part(let id) = key else { return nil }
                 return (id, geometry[anchor].offsetBy(dx: worldOrigin.x, dy: worldOrigin.y))
             }
 
-            let bounds = measuredBounds(parts: partBounds.map(\.1),
-                                        routes: routes.map(\.path), marks: bench.schematicMarks)
+            let bounds = measuredBounds(parts: partBounds.map(\.1), routes: routes.map(\.path),
+                                        junctions: Array(junctions.values), marks: bench.schematicMarks)
+            let fit = FitLayout(requested: fitOnOpen, viewport: viewport,
+                                bounds: partBounds.count == bench.parts.count ? bounds : nil)
 
             ZStack {
                 Canvas { context, _ in
@@ -1067,6 +1082,16 @@ struct WorkbenchView: View {
                         let dot = schematicJunction(at: point)
                         context.fill(dot, with: .color(.primary))
                         context.stroke(dot, with: .color(colourScheme == .dark ? .black : .white), lineWidth: 0.8)
+                    }
+
+                    for endpoint in openEnds {
+                        guard let point = location(endpoint) else { continue }
+                        let highlighted = bench.selectedTerminal == endpoint
+                        let radius = max(3, 2.5 / camera.scale)
+                        let ring = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius,
+                                                        width: radius * 2, height: radius * 2))
+                        context.stroke(ring, with: .color(highlighted ? .accentColor : .primary),
+                                       lineWidth: max(1, 1 / camera.scale))
                     }
 
                     for mark in bench.schematicMarks {
@@ -1124,12 +1149,34 @@ struct WorkbenchView: View {
                         })
                         .contextMenu { wireContextMenu(route.wire) }
                 }
+                if bench.wiringEnabled {
+                    ForEach(openEnds, id: \.self) { endpoint in
+                        if let point = location(endpoint) {
+                            let ends = openEnds.filter { location($0) == point }
+                            if ends.first == endpoint, ends.allSatisfy({
+                                bench.circuitNet(at: $0) === bench.circuitNet(at: endpoint)
+                            }) {
+                                let diameter = 12 / camera.scale
+                                Color.clear
+                                    .frame(width: diameter, height: diameter)
+                                    .contentShape(Circle())
+                                    .onTapGesture { bench.select(endpoint) }
+                                    .position(x: point.x - worldOrigin.x, y: point.y - worldOrigin.y)
+                            }
+                        }
+                    }
+                }
             }
             .accessibilityHidden(true)
             .onChange(of: Dictionary(uniqueKeysWithValues: partBounds), initial: true) { _, bounds in
                 occupiedBounds = bounds
             }
-            .onChange(of: bounds, initial: true) { _, bounds in circuitBounds = bounds }
+            .onChange(of: fit, initial: true) { _, layout in
+                circuitBounds = layout.bounds
+                if layout.requested, let bounds = layout.bounds, camera.fit(bounds, in: layout.viewport) {
+                    fitOnOpen = false
+                }
+            }
         }
     }
 
@@ -1334,7 +1381,8 @@ struct WorkbenchView: View {
         zip(points, points.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
     }
 
-    private func measuredBounds(parts: [CGRect], routes: [Path], marks: [SchematicMark]) -> CGRect? {
+    private func measuredBounds(parts: [CGRect], routes: [Path], junctions: [CGPoint],
+                                marks: [SchematicMark]) -> CGRect? {
         let markBounds = marks.map { mark in
             if let text = mark.text {
                 let font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
@@ -1344,7 +1392,8 @@ struct WorkbenchView: View {
             }
             return CGRect(x: mark.position.x - 5, y: mark.position.y - 5, width: 10, height: 10)
         }
-        let bounds = (parts + routes.map { $0.boundingRect.insetBy(dx: -2, dy: -2) } + markBounds)
+        let junctionBounds = junctions.map { CGRect(x: $0.x - 4, y: $0.y - 4, width: 8, height: 8) }
+        let bounds = (parts + routes.map { $0.boundingRect.insetBy(dx: -2, dy: -2) } + junctionBounds + markBounds)
             .reduce(CGRect.null) { $0.union($1) }
         return bounds.isNull ? nil : bounds
     }
@@ -1406,8 +1455,9 @@ struct WorkbenchView: View {
         var dots = Path()
         let min = camera.worldPoint(at: .zero)
         let max = camera.worldPoint(at: CGPoint(x: viewport.width, y: viewport.height))
-        for x in stride(from: (min.x / gridSpacing).rounded(.down) * gridSpacing, through: max.x, by: gridSpacing) {
-            for y in stride(from: (min.y / gridSpacing).rounded(.down) * gridSpacing, through: max.y, by: gridSpacing) {
+        let spacing = gridSpacing * Swift.max(1, ceil(2.5 / (camera.scale * gridSpacing)))
+        for x in stride(from: (min.x / spacing).rounded(.down) * spacing, through: max.x, by: spacing) {
+            for y in stride(from: (min.y / spacing).rounded(.down) * spacing, through: max.y, by: spacing) {
                 dots.addEllipse(in: CGRect(x: x - 0.65, y: y - 0.65, width: 1.3, height: 1.3))
             }
         }

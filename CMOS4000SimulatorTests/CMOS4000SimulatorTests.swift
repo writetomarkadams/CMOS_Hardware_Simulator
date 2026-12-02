@@ -854,7 +854,8 @@ struct WorkbenchTests {
         bench.addBend(at: bend)
         bench.removePart(inputA.partID)
         #expect(bench.parts.map(\.id) == [sourcePin.partID, 3, 4])
-        #expect(bench.wires.isEmpty)
+        #expect(bench.wires.count == 3)
+        #expect(bench.wires.allSatisfy { $0.second.isJunction })
         #expect(bench.selectedTerminal == nil)
         #expect(bench.pendingBends.isEmpty)
         #expect(bench.readings[inputA] == nil)
@@ -1205,7 +1206,7 @@ extension WorkbenchTests {
 }
 
 extension WorkbenchTests {
-    @Test("Deleting several parts removes only their attached wires")
+    @Test("Deleting several parts retains their attached wires")
     func removeSelectedParts() {
         let bench = Workbench()
         bench.add("+5V", component: WorkbenchPower(.fiveVolts))
@@ -1220,7 +1221,7 @@ extension WorkbenchTests {
         bench.removeParts([2, 3])
 
         #expect(bench.parts.map(\.id) == [1, 4])
-        #expect(bench.wires.map(\.second.partID) == [4])
+        #expect(bench.wires.map(\.second.partID) == [0, 0, 4])
         #expect(bench.readings[WorkbenchTerminal(partID: 4, pinNumber: 1)] == .high)
     }
 }
@@ -1309,7 +1310,7 @@ extension WorkbenchTests {
         bench.select(input)
 
         bench.removePart(2)
-        #expect(bench.wires.isEmpty)
+        #expect(bench.wires.first?.second.isJunction == true)
         bench.undo()
         #expect(bench.parts.map(\.id) == [1, 2])
         #expect(bench.positions[2] == position)
@@ -1320,7 +1321,7 @@ extension WorkbenchTests {
 
         bench.redo()
         #expect(bench.parts.map(\.id) == [1])
-        #expect(bench.wires.isEmpty)
+        #expect(bench.wires.first?.second.isJunction == true)
         bench.undo()
         bench.setLEDColour(.red, for: 2)
         #expect(!bench.canRedo)
