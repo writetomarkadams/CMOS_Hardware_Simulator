@@ -3738,3 +3738,71 @@ Archive loading now lets the CD4510s present their initial outputs while the der
 The unchanged owner archives passed the targeted native ARM64 Debug tests. Every checked counter and display value matched from startup through second 122. The six-digit clock reached 00:02:02 and the two-digit circuit wrapped from 99 to 00. Twenty-one targeted tests passed. One full native ARM64 Debug run passed 398 tests in 69 suites and 729 executions with zero failures or skips. All 396 prior test identities and 459 parameterized argument identities were preserved.
 
 The owner manually confirmed zero initialization on both originals, 00–99 counting on the two-digit circuit, and 00–59 seconds with successful seconds-to-minutes carry on the six-digit clock. Minutes-to-hours and 12/24-hour rollover were outside this acceptance. Prior requirements and deferrals remain in force.
+
+
+## Workbench Phase 1 — Two-pin component snapping
+
+Verified on 3 December 2026. The Workbench previews two green endpoint rings
+when an unwired supported component is dragged into a unique pair of loose
+wire ends. Both pins must align after one translation at the user's chosen
+rotation. The drop replaces both junction endpoints in one undoable edit and
+preserves wire IDs, colours, waypoints and existing routing attributes. The
+editing path uses the existing archive format and simulation engine.
+
+Without detached endpoint metadata, eligibility is based on geometry and
+topology. Each eligible end is a single-wire junction, and the pair must
+belong to different nets. Ambiguous matches, coincident pins or junctions,
+multi-wire junctions, and pairs outside the tolerance use normal placement.
+A one-wire stub with matching geometry is indistinguishable from a loose
+end left by deletion. The feature applies to individual part drags.
+
+The native arm64 Debug app build passed. Four focused Swift Testing tests
+(five executions) passed, covering both appearances, capacitor and through-hole
+LED replacement, pin ordering at quarter-turn rotations, ambiguity, occupied
+pins, shared nets, tolerance, save/reopen, and Undo/Redo. The green preview was
+checked through the placement model and built view. The owner subsequently
+confirmed that Phase 1 passed manual acceptance on 3 December 2026.
+
+On a disposable copy of `261203-2_AND_gate_12-24_hour_clock.json`, vertical
+10 kΩ R3 and horizontal 1N4148 D4 were removed and replaced with the new
+placement operation. A save/reopen preserved all 367 wire IDs, remapped
+endpoints, colours, waypoints, routing attributes and the original junctions.
+Native headless ChipSim verified startup and each of 3,601 rising edges at
+the saved 1 Hz using deterministic simulated time. The transitions
+00:00:59 → 00:01:00 and 00:59:59 → 01:00:00 passed. The original archive's
+SHA-256 remained
+`73b868e852a123d0348e506ea2ecfeafec4e93eefacb80c3f0e2b99cb9317754`.
+
+
+## Workbench Phase 2 — General single-pin snapping
+
+Verified on 3 December 2026. A free terminal on an unwired or partially wired
+supported two-pin part can snap to a loose wire end or an open component pin.
+A unique aligned pair takes priority over a single match. The original
+rotation preserves pin order and polarity. Option suppresses the preview
+and uses ordinary placement on drop. The search retains the Phase 1
+zoom-scaled tolerance and requires grid alignment.
+
+Direct pin contact uses the existing wire attachment route. Its wire is
+visible when the components separate. Reconnecting a loose end keeps its
+wire ID, colour and waypoints. The whole move and connection share one
+undoable edit. Existing branch movement and archive encoding are reused.
+The editing path excludes occupied pins, explicit no-connect marks, wire
+segments and multi-wire junctions. As in Phase 1, a matching one-wire stub
+is indistinguishable from an end left by deletion.
+
+The normal native arm64 Debug build passed. The two focused suites passed
+eight tests across ten executions. They checked a resistor connected to a
+2N3904 base in both appearances, a partially wired vertical resistor
+connected to a loose end, diode and capacitor contact to a CD4510 pin,
+priority, ambiguity, suppression, Undo/Redo and archive round-trip.
+Automated coverage verified suppression through the placement operation.
+The owner subsequently confirmed that Phase 2 passed manual acceptance on
+3 December 2026.
+
+The disposable `261203-2_AND_gate_12-24_hour_clock.json` copy passed Phase 1
+two-pin replacement of R3 and D4. Save/reopen preserved all 367 wire IDs,
+remapped endpoints, colours, waypoints and routing attributes. Native
+headless ChipSim passed startup and 3,601 rising edges at 1 Hz, including
+00:00:59 → 00:01:00 and 00:59:59 → 01:00:00. The original archive retained
+SHA-256 `73b868e852a123d0348e506ea2ecfeafec4e93eefacb80c3f0e2b99cb9317754`.

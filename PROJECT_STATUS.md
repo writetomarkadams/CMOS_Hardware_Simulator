@@ -77,6 +77,24 @@ The macOS app includes an AppIcon asset in Debug and Release. The built app keep
 
 See [the Workbench GUI checkpoint](docs/history/PHASE_HISTORY.md#workbench-gui-checkpoint--2-december-2026).
 
+### Two-pin component snapping (3 December 2026)
+
+- Drag an unwired resistor, non-polarised or electrolytic capacitor, 1N4148, or two-pin through-hole LED into a matching pair of loose wire ends. Two green rings preview the match in Schematic and Physical DIP. Releasing the part reconnects both pins in one Undo step with the selected rotation and original wire IDs, colours and waypoints.
+- A unique pair of single-wire junctions must line up with both pins after the same translation. Coincident pins or junctions, branches, and pairs on the same net fall back to ordinary placement. The screen-space tolerance is eight points, capped at one grid step in world space. Archives still store ordinary wires and junctions.
+- The native arm64 app build and four focused tests (five argument executions) passed. On a disposable copy of `261203-2_AND_gate_12-24_hour_clock.json`, replacing vertical 10 kΩ R3 and horizontal 1N4148 D4 preserved all 367 wires through save and reopen. The reopened circuit passed startup and 3,601 rising edges, including seconds-to-minutes and minutes-to-hours carry. The original archive was preserved byte for byte.
+
+See [Phase 1 in the verification history](docs/history/PHASE_HISTORY.md#workbench-phase-1--two-pin-component-snapping).
+
+### General single-pin snapping (3 December 2026)
+
+- Drag a supported two-pin part so a free terminal aligns with a loose wire end or an open pin on another component. The green ring previews the connection. A unique aligned pair takes priority over single matches. Hold Option during the drag to use ordinary placement. A partially wired part keeps its existing connections, and a successful drop takes one Undo step.
+- Direct pin contact uses an existing wire attachment that becomes visible if the parts separate. Loose-end replacement preserves the existing wire. The Phase 1 zoom tolerance and selected orientation carry over. Snapping uses visible, grid-alignable terminals and falls back to ordinary placement on ambiguity.
+- The native arm64 app build and both focused snapping suites passed (eight tests, ten executions). The disposable clock passed Phase 1 replacement of R3 and D4, save/reopen with all 367 wires, and 3,601 rising edges through seconds-to-minutes and minutes-to-hours carry.
+
+- The owner confirmed successful manual acceptance of Workbench Phases 1 and 2 on 3 December 2026.
+
+See [Phase 2 in the verification history](docs/history/PHASE_HISTORY.md#workbench-phase-2--general-single-pin-snapping).
+
 ### Workbench layout and navigation
 
 - The dotted canvas fills the workbench between two 40-point icon strips. The left strip offers Select (V), Wire (W), Add Part (A), Rotate, Zoom and Fit. Pin clicks start wires by default. Select mode cancels an unfinished wire and reserves canvas actions for selection. The right strip opens the Wire List and Oscilloscope, which are also available under View. The top bar keeps labelled Open, Save and Import buttons, and the bottom strip shows wiring hints, zoom, simulation status and power mode. The native menus retain the existing commands and shortcuts.

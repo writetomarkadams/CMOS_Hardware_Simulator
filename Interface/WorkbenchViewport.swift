@@ -99,6 +99,7 @@ struct WorkbenchNavigation: NSViewRepresentable {
     let zoom: (CGFloat, CGPoint) -> Void
     let scroll: (WorkbenchScrollMode, CGFloat, CGFloat, Bool, Bool, CGPoint) -> Void
     let editShortcut: (String) -> Bool
+    let optionChanged: (Bool) -> Void
 
     func makeNSView(context: Context) -> EventView { EventView() }
 
@@ -108,6 +109,7 @@ struct WorkbenchNavigation: NSViewRepresentable {
         view.zoom = zoom
         view.scroll = scroll
         view.editShortcut = editShortcut
+        view.optionChanged = optionChanged
     }
 
     static func dismantleNSView(_ view: EventView, coordinator: ()) {
@@ -122,6 +124,7 @@ struct WorkbenchNavigation: NSViewRepresentable {
         var zoom: ((CGFloat, CGPoint) -> Void)?
         var scroll: ((WorkbenchScrollMode, CGFloat, CGFloat, Bool, Bool, CGPoint) -> Void)?
         var editShortcut: ((String) -> Bool)?
+        var optionChanged: ((Bool) -> Void)?
         private var monitor: Any?
         private var resignObserver: NSObjectProtocol?
         private var spaceDown = false
@@ -143,7 +146,7 @@ struct WorkbenchNavigation: NSViewRepresentable {
                 MainActor.assumeIsolated { self?.resetInput() }
             }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [
-                .scrollWheel, .magnify, .keyDown, .keyUp,
+                .scrollWheel, .magnify, .keyDown, .keyUp, .flagsChanged,
                 .leftMouseDown, .leftMouseDragged, .leftMouseUp,
                 .otherMouseDown, .otherMouseDragged, .otherMouseUp
             ]) { [weak self] event in
@@ -173,6 +176,12 @@ struct WorkbenchNavigation: NSViewRepresentable {
                 return nil
             }
             guard let window, event.window === window, window.attachedSheet == nil else { return event }
+            switch event.type {
+            case .flagsChanged, .leftMouseDown, .leftMouseDragged, .leftMouseUp:
+                optionChanged?(event.modifierFlags.contains(.option))
+            default:
+                break
+            }
             switch event.type {
             case .leftMouseDragged, .otherMouseDragged:
                 if panButton == event.buttonNumber {

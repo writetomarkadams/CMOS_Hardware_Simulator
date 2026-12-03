@@ -67,7 +67,14 @@ struct WorkbenchView: View {
     @State private var probeMessage: String?
     @GestureState private var selectionBox: CGRect?
     @FocusState private var canvasFocused: Bool
-    @GestureState private var drag: Workbench.Movement?
+    @GestureState private var dragPreview: Workbench.Movement?
+    @State private var optionPressed = false
+
+    private var drag: Workbench.Movement? {
+        var movement = dragPreview
+        if optionPressed { movement?.snap = nil }
+        return movement
+    }
     @State private var dragCancelled = false
     @State private var placement: Placement?
     @State private var placementPointer: CGPoint?
@@ -210,6 +217,19 @@ struct WorkbenchView: View {
                         .allowsHitTesting(placement == nil)
                 }
                 .overlay {
+                    if let targets = movement?.snap?.targets {
+                        Canvas { context, _ in
+                            for target in targets {
+                                let point = camera.screenPoint(at: target)
+                                let ring = CGRect(x: point.x - 7, y: point.y - 7, width: 14, height: 14)
+                                context.stroke(Path(ellipseIn: ring), with: .color(.green), lineWidth: 2.5)
+                            }
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
+                .overlay {
                     if !bench.hasCircuit {
                         Button("Add Part…", systemImage: "plus") { showingLibrary = true }
                             .buttonStyle(.bordered)
@@ -231,7 +251,10 @@ struct WorkbenchView: View {
                         scroll: { mode, x, y, precise, momentum, point in
                             mode.apply(x: x, y: y, precise: precise, momentum: momentum, at: point, to: &camera)
                         },
-                        editShortcut: handleEditShortcut
+                        editShortcut: handleEditShortcut,
+                        optionChanged: { pressed in
+                            if optionPressed != pressed { optionPressed = pressed }
+                        }
                     )
                 }
                 .clipped()
@@ -832,15 +855,17 @@ struct WorkbenchView: View {
 
     private func partDrag(_ id: Int) -> some Gesture {
         DragGesture(minimumDistance: 6 / camera.scale, coordinateSpace: .named(canvasSpace))
-            .updating($drag) { value, state, _ in
+            .updating($dragPreview) { value, state, _ in
                 guard bench.selectedTerminal == nil else { return }
                 let ids = selectedParts.contains(id) ? selectedParts : [id]
-                state = bench.movement(of: ids, by: value.translation)
+                state = bench.placementMovement(of: ids, by: value.translation, zoom: camera.scale)
             }
             .onEnded { value in
                 guard !dragCancelled, bench.selectedTerminal == nil else { return }
                 let ids = selectedParts.contains(id) ? selectedParts : [id]
-                bench.moveParts(bench.movement(of: ids, by: value.translation))
+                bench.finishPlacement(of: ids, by: value.translation, zoom: camera.scale,
+                                      snappingEnabled: !(NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags)
+                                          .contains(.option))
                 selectedParts = ids
                 bench.selectWire(nil)
                 canvasFocused = true
