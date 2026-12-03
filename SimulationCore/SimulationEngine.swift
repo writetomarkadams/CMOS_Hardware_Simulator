@@ -43,7 +43,7 @@ final class SimulationEngine {
     }
 
     // Registration order matters: later systems may claim parts the earlier ones leave alone.
-    private let timingSystems: [any TimingSystem] = [NE555TimingSystem(), SupplyCoupledResetSystem()]
+    private let timingSystems: [any TimingSystem] = [NE555TimingSystem(), SupplyCoupledResetSystem(), GroundedRCSystem()]
     var hasTimingNetworks: Bool { timingSystems.contains { $0.hasNetworks } }
 
     func timingVoltage(on net: Net) -> Double? {
