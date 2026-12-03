@@ -43,7 +43,8 @@ final class SimulationEngine {
     }
 
     // Registration order matters: later systems may claim parts the earlier ones leave alone.
-    private let timingSystems: [any TimingSystem] = [NE555TimingSystem(), SupplyCoupledResetSystem(), GroundedRCSystem()]
+    private let groundedRC: GroundedRCSystem
+    private let timingSystems: [any TimingSystem]
     var hasTimingNetworks: Bool { timingSystems.contains { $0.hasNetworks } }
 
     func timingVoltage(on net: Net) -> Double? {
@@ -51,6 +52,10 @@ final class SimulationEngine {
             if let voltage = system.voltage(on: net) { return voltage }
         }
         return nil
+    }
+
+    func timingVoltageIsUndefined(on net: Net) -> Bool {
+        groundedRC.voltageIsUndefined(on: net)
     }
 
     struct TimeAdvance {
@@ -87,6 +92,9 @@ final class SimulationEngine {
     private var clockLinks: [NetLink] = []
 
     init(preservingClockSamplesFrom previous: SimulationEngine? = nil) {
+        let groundedRC = GroundedRCSystem()
+        self.groundedRC = groundedRC
+        timingSystems = [NE555TimingSystem(), SupplyCoupledResetSystem(), groundedRC]
         clockDistribution = ClockSampleDistribution(preserving: previous?.clockDistribution)
         inheritedUnpoweredChips = previous?.unpoweredChips ?? []
     }
@@ -149,7 +157,7 @@ final class SimulationEngine {
             }
         }
 
-        let mechanicalTerminals = Set(switches.compactMap { $0 as? MechanicalSwitch }
+        let mechanicalTerminals = Set(switches.compactMap { $0 as? any MomentaryMechanicalContact }
             .flatMap { $0.pins.values.map(ObjectIdentifier.init) })
         let lowerTransistorByUpper = seriesNPNPairs()
         var links: [NetLink] = []

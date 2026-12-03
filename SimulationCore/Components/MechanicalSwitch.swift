@@ -13,8 +13,14 @@ enum SwitchDesignation: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+protocol MomentaryMechanicalContact: SwitchedConnectivity {
+    var possibleConnections: [(Pin, Pin)] { get }
+    var isPressed: Bool { get }
+    func setPressed(_ pressed: Bool)
+}
+
 @Observable
-final class MechanicalSwitch: SwitchedConnectivity {
+final class MechanicalSwitch: MomentaryMechanicalContact {
     let designation: SwitchDesignation
     let pins: [Int: Pin]
     private(set) var isPressed = false
@@ -40,10 +46,17 @@ final class MechanicalSwitch: SwitchedConnectivity {
         if designation == .spdt { selectsThrow3.toggle() }
     }
 
+    var possibleConnections: [(Pin, Pin)] {
+        switch designation {
+        case .pushButton: [(pins[1]!, pins[2]!)]
+        case .spdt: [(pins[2]!, pins[1]!), (pins[2]!, pins[3]!)]
+        }
+    }
+
     var closedConnections: [(Pin, Pin)] {
         switch designation {
-        case .pushButton: isPressed ? [(pins[1]!, pins[2]!)] : []
-        case .spdt: [(pins[2]!, pins[selectsThrow3 ? 3 : 1]!)]
+        case .pushButton: isPressed ? possibleConnections : []
+        case .spdt: [possibleConnections[selectsThrow3 ? 1 : 0]]
         }
     }
 }

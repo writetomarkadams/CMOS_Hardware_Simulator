@@ -15,8 +15,11 @@ final class CD40106: LogicComponent, TimingDiagnosing {
 
     let pins: [Int: Pin]
 
-    /// Analog input voltages by input pin number, set by `SupplyCoupledResetSystem`.
+    /// Timing systems publish a voltage, or NaN for an unresolved analog input.
     var analogInputs: [Int: Double] = [:]
+    /// Grounded RC crossings land exactly on the threshold. Supply-coupled reset
+    /// retains its existing roundoff tolerance.
+    var groundedRCInputPins: Set<Int> = []
     /// Shown as a warning when a supply-coupled RC network on an input is unsupported.
     var timingIssue: String?
     // Last definite level seen by each input pin (.high or .low).
@@ -47,11 +50,17 @@ final class CD40106: LogicComponent, TimingDiagnosing {
         }
     }
 
+    func needsAnalogCrossing(on input: Int, rising: Bool) -> Bool {
+        held[input] != (rising ? .high : .low)
+    }
+
     private func level(of input: Int) -> LogicState {
-        if let volts = analogInputs[input], volts.isFinite {
-            if volts >= Self.positiveThreshold - Self.thresholdTolerance {
+        if let volts = analogInputs[input] {
+            guard volts.isFinite else { return .undefined }
+            let tolerance = groundedRCInputPins.contains(input) ? 0 : Self.thresholdTolerance
+            if volts >= Self.positiveThreshold - tolerance {
                 held[input] = .high
-            } else if volts <= Self.negativeThreshold + Self.thresholdTolerance {
+            } else if volts <= Self.negativeThreshold + tolerance {
                 held[input] = .low
             }
             return held[input] ?? .undefined

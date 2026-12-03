@@ -246,6 +246,11 @@ struct CircuitImportPreview {
                 ? ["KiCad does not store the oscillator frequency, so it imports at 1 MHz. Right-click the part and choose Set Frequency… (or put “32.768kHz” in the KiCad value)."]
                 : []
             return Model(name: "CXO_DIP8", frequency: stated, notes: notes) { CXO_DIP8() }
+        case ("Device", "RotaryEncoder_Switch"):
+            let referenceFootprint = "Rotary_Encoder:RotaryEncoder_Alps_EC11E-Switch_Vertical_H20mm"
+            let notes = part.footprint == referenceFootprint ? [] :
+                ["Using the KiCad A/B/C/S1/S2 pad mapping. Verify the fitted encoder and its detent convention."]
+            return Model(name: "Rotary Encoder", notes: notes) { RotaryEncoder() }
         case ("Switch", "SW_Push"): return Model(name: "Switch") { MechanicalSwitch() }
         case ("Switch", "SW_SPDT"): return Model(name: "Switch") { MechanicalSwitch(.spdt) }
         case ("74xx", "74LS90"), ("74xx", "74LS92"), ("74xx", "74LS93"):

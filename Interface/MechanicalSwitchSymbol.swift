@@ -160,7 +160,7 @@ struct SwitchActuator: View {
     }
 }
 
-private struct SwitchPressStyle: ButtonStyle {
+struct SwitchPressStyle: ButtonStyle {
     let update: (Bool) -> Void
 
     func makeBody(configuration: Configuration) -> some View {

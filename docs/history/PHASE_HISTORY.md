@@ -3879,3 +3879,131 @@ unconfirmed. The validated archive hashes are:
 
 - Golden Master `AND_gate_12-24_Clock.json` — `f6c6fd07bca28161a9278b367cb7c4a79fad85fa79f5bfcc6f8d82f3c2bf324e`
 - `261203-2_AND_gate_12-24_hour_clock.json` — `73b868e852a123d0348e506ea2ecfeafec4e93eefacb80c3f0e2b99cb9317754`
+
+
+## Phase RC.1 — Grounded RC electrical correctness
+
+4 December 2026. The grounded RC solver inherited physical rail identity
+from the existing electrical island resolution. A closed mechanical
+ground-return contact enables the grounded voltage and exponential
+integration. An open return leaves the capacitor voltage stored and
+makes the ground-referenced measurement unavailable. A plain logic LOW
+does not establish physical ground. A high-impedance source disconnects
+only its own leg. An undefined strong source suspends the entire solution
+and the scope shows X. With definite sources restored, integration
+continues from the last stored voltage without estimating how charge
+might have changed during contention.
+
+The native ARM64 Debug build passed. All 51 selected tests passed across
+GroundedRCSystemTests, MechanicalSwitchTests, CapacitorTimingTests,
+SupplyCoupledResetTests, TimingSystemTests and OscilloscopeTests. The
+grounded RC cases covered exponential charge and discharge, source and
+return contacts, held capacitor voltage, logic LOW on the return, one
+contended source, contention alongside another driven leg, recovery and
+floating sources.
+
+The native headless check opened a disposable copy of the validated
+`261203-2_AND_gate_12-24_hour_clock.json` and verified all six counter
+digits and display glyphs at startup and after each of 3,601 rising edges
+at the archived 1 Hz setting. This included 00:00:59 → 00:01:00 and
+00:59:59 → 01:00:00. The tested archive and the Golden Master matching the
+recorded SHA-256 retained their hashes. The same-named working copy in
+the ChipSim documents folder had a different hash before the run and
+was also preserved byte for byte.
+
+The model remains limited to the passive, single-capacitor timing node.
+Contact and rail behavior is ideal, with no parasitic paths or charge
+estimation during contention. Charge continuity across Workbench net
+rebuilds and CD40106 debounce integration remain outside this phase.
+
+
+## Phase RC.2 — Grounded RC and CD40106 integration
+
+4 December 2026. Starting from RC.1, the solver recognises one grounded
+capacitor with resistor sources and optional CD40106 fan-out. A contact
+attached to the timing node is supported when its wired destinations
+are physical ground. Closing a definite ground clamp sets the capacitor
+to 0 V in the same settle. The clamp fixes the voltage even when a
+resistor-isolated source is undefined. With the clamp open, X suspends
+the solution and publishes an undefined Schmitt input. Z disconnects its
+resistor leg, so an entirely undriven grounded capacitor holds its last
+voltage. The CD40106 reuses its hysteresis evaluation in both RC models.
+Power loss clears its memory, and valid voltage in the hysteresis band
+does not initialise a new state after power returns.
+
+Grounded RC solves the next reachable threshold from the current
+voltage and Thévenin target whenever the existing engine evaluates a
+timing step. A crossing that would leave all receivers in their current
+state consumes no timing stop. Source reversal cancels the preceding
+prediction. The recorded 10 kΩ / 100 nF fixture measured 0.867500568 ms
+from 0 V to 2.9 V toward 5 V and 0.967584026 ms from 5 V to 1.9 V toward
+0 V. Both were measured on engine settle callbacks at the Schmitt output
+edge. The asymptote tests covered targets at both thresholds.
+
+The normal native ARM64 Debug build passed. The focused native test
+run rebuilt the final sources and passed 57 tests across seven suites,
+covering grounded RC, CD40106 integration, mechanical switches, NE555
+timing, supply-coupled reset, timing-system coexistence and oscilloscope
+behavior. A native headless run on a disposable copy of the validated
+`261203-2_AND_gate_12-24_hour_clock.json` checked startup and every one of
+3,601 rising edges at the archived 1 Hz setting, including 00:00:59 →
+00:01:00 and 00:59:59 → 01:00:00. Both validated reference archives
+retained their recorded hashes.
+
+The circuit model assumes ideal contacts, 0 V and 5 V definite sources,
+and the typical fixed CD40106 thresholds. Additional timing-node loads,
+coupled RC networks and direct contacts to non-ground sources are
+outside the supported topology. Rotary encoder support and capacitor
+voltage continuity across unrelated net rebuilds remain deferred.
+
+
+## Phase RC.3 — Manual RC fixture acceptance
+
+4 December 2026. The owner accepted the manual switch, grounded RC
+and CD40106 fixture in 💼 WORK | ChipSim — Development. Minor GUI
+issues were deferred for a separate session.
+
+## Phase RC.4 — Rotary encoder with integrated push switch
+
+A 20-detent encoder exposes passive A, B, C, S1 and S2 terminals. With
+C at GND and external pull-ups, a clockwise detent produces
+11 → 01 → 00 → 10 → 11 and anticlockwise produces 11 → 10 → 00 → 01 → 11.
+Each change is delivered and settled separately by the Workbench at
+5 ms intervals by default (20 ms per detent). The interval is editable
+while the encoder queue is idle, from 0.1 ms to 1,000 ms per transition.
+The push-switch contacts operate separately. Each contact is ideal,
+with no generated voltage or mechanical bounce.
+
+Selecting the encoder shows a native slider with 20 increments,
+single-detent minus and plus buttons, and the momentary push button. The
+slider returns to the centre after editing without queuing transitions.
+The shaft advances on delivered contact changes and wraps once per
+revolution. Archive and duplication retain the configured interval and
+normal placement and wiring. New encoder instances start with open
+contacts and no pending motion.
+
+The installed KiCad 10 `Device:RotaryEncoder_Switch` symbol and
+`Rotary_Encoder:RotaryEncoder_Alps_EC11E-Switch_Vertical_H20mm` footprint
+both identify the five electrical pads as A, B, C, S1 and S2. The
+Workbench maps them in that order to terminal IDs 1–5. The footprint
+places A/C/B on the quadrature side and S2/S1 on the push side in top
+view. Its two MP pads are mechanical and have no simulator terminal.
+Native schematic import retains the embedded pin coordinates and
+netlist import maps the same named pads. The generic detent convention
+and timing still need confirmation against the fitted encoder.
+
+One normal native ARM64 Debug build passed. The final focused native
+run passed 68 tests in eight suites. It covered five clockwise detents,
+three anticlockwise detents, rapid queued direction changes, silent
+recentering, twenty detents per revolution, external pull-ups, independent
+A/B/push grounded RC and CD40106 paths, scope timestamps, physical
+pin geometry, KiCad schematic/netlist mapping, Archive Save/Open and
+duplication. A native headless run on a disposable copy of the validated
+1 Hz clock passed startup and 3,601 rising edges, including 00:00:59 →
+00:01:00 and 00:59:59 → 01:00:00. Both validated reference archives
+retained their recorded hashes.
+
+On 4 December 2026 the owner confirmed manual acceptance of the RC.4
+encoder, including slider interaction in the Workbench. The six-digit
+circuit retained its validated source for regression. Encoder
+integration remains a separate task.

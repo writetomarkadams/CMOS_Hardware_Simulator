@@ -218,6 +218,31 @@ struct KiCadSymbol {
         filledMarkings = []
     }
 
+    static let rotaryEncoder: Self = {
+        let body = CGRect(x: -5.08, y: -4.0, width: 10.16, height: 8.0)
+        if let elements = deviceElements("RotaryEncoder_Switch", library: "Device"),
+           let symbol = Self(pins: elements, body: body, pinNumbers: Array(1...5),
+                             pinNumber: RotaryEncoder.importPin) { return symbol }
+        let positions: [CGPoint] = [.init(x: -7.62, y: -2.54), .init(x: -7.62, y: 2.54),
+                                    .init(x: -7.62, y: 0), .init(x: 7.62, y: -2.54),
+                                    .init(x: 7.62, y: 2.54)]
+        let terminals = zip(RotaryEncoder.Terminal.allCases, positions).map { terminal, point in
+            Terminal(id: terminal.rawValue, name: terminal.pad, style: "line", position: point,
+                     inward: CGVector(dx: point.x < 0 ? 1 : -1, dy: 0), length: 2.54)
+        }
+        return Self(body: body, terminals: terminals)
+    }()
+
+    static let rotaryEncoderPhysical: Self = {
+        // Top view of the verified KiCad EC11E switch footprint, on the Workbench grid.
+        let terminals = rotaryEncoder.terminals.map { pin in
+            let position = CGPoint(x: pin.position.x, y: pin.position.x > 0 ? -pin.position.y : pin.position.y)
+            return Terminal(id: pin.id, name: pin.name, style: pin.style, position: position,
+                            inward: pin.inward, length: pin.length)
+        }
+        return Self(body: rotaryEncoder.body, terminals: terminals)
+    }()
+
     static let mechanicalSwitches: [SwitchDesignation: Self] = Dictionary(uniqueKeysWithValues:
         SwitchDesignation.allCases.map { designation in
             func terminal(_ id: Int, x: CGFloat, y: CGFloat) -> Terminal {
@@ -601,7 +626,8 @@ struct KiCadSymbol {
     }
 
     private init?(pins: [KiCadExpression], body: CGRect, isCircular: Bool = false, gateOutline: GateOutline? = nil,
-                  polygon: [CGPoint] = [], markings: [[CGPoint]] = [], filledMarkings: [[CGPoint]] = [], pinNumbers: [Int]) {
+                  polygon: [CGPoint] = [], markings: [[CGPoint]] = [], filledMarkings: [[CGPoint]] = [], pinNumbers: [Int],
+                  pinNumber: (String) -> Int? = { Int($0) }) {
         self.body = body
         self.isCircular = isCircular
         self.gateOutline = gateOutline
@@ -609,7 +635,7 @@ struct KiCadSymbol {
         self.markings = markings
         self.filledMarkings = filledMarkings
         terminals = pins.filter { $0[0] == "pin" }.compactMap { pin in
-            guard let number = pin.child("number")?[1].flatMap(Int.init),
+            guard let number = pin.child("number")?[1].flatMap(pinNumber),
                   let name = pin.child("name")?[1],
                   let style = pin[2], ["line", "inverted", "clock", "inverted_clock"].contains(style),
                   let at = pin.child("at"), let position = at.point,

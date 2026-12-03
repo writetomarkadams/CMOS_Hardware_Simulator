@@ -63,6 +63,7 @@ struct ImportedSymbolView: View {
 
     var body: some View {
         let contact = part.component as? MechanicalSwitch
+        let physicalEncoder = bench.componentAppearance == .physicalDIP ? part.component as? RotaryEncoder : nil
         let actuated = contact.map { $0.isPressed || $0.selectsThrow3 } ?? false
         let artwork = AxialArtwork(part: part, appearance: bench.componentAppearance)
         let axialPins = artwork == nil ? nil : self.axialPins
@@ -77,8 +78,11 @@ struct ImportedSymbolView: View {
                     drawMechanicalSwitch(contact.designation, actuated: actuated, physical: bench.componentAppearance == .physicalDIP,
                                          point: point, ink: isSelected ? .schematicSelectionInk : ink, in: context)
                 }
+                if let physicalEncoder {
+                    drawEncoderShaft(physicalEncoder, point: point, in: context)
+                }
                 for graphic in drawing.graphics
-                where contact == nil && axialPins == nil && (displayBody == nil || graphic.fill == "background") {
+                where contact == nil && physicalEncoder == nil && axialPins == nil && (displayBody == nil || graphic.fill == "background") {
                     let points = graphic.points.map(point)
                     let path = Path { path in
                         switch graphic.kind {

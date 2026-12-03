@@ -170,11 +170,14 @@ enum KiCadSchematicParser {
                 let suffix = name.split(separator: "_").suffix(2).compactMap { Int($0) }
                 return suffix.count == 2 && [0, unit].contains(suffix[0]) && [0, style].contains(suffix[1])
             }.flatMap { $0.children.dropFirst(2) }
+            let isEncoder = lib == "Device" && symbol == "RotaryEncoder_Switch"
+            let pinNumber: (String) -> Int? = isEncoder ? RotaryEncoder.importPin : { Int($0) }
             var pins: [String: Point] = [:]
             for pin in elements where pin[0] == "pin" {
-                guard let local = Point(pin.child("at")), let number = pin.child("number")?[1], !number.isEmpty else {
+                guard let local = Point(pin.child("at")), let pad = pin.child("number")?[1], !pad.isEmpty else {
                     throw ParseError.invalid("Invalid embedded pin on \(reference).")
                 }
+                let number = isEncoder ? pinNumber(pad).map(String.init) ?? "pad \(pad)" : pad
                 let point = origin.offset(by: local, turns: turns, mirror: mirror)
                 if !isPower && pin[1] == "power_in",
                    pin.child("hide")?[1] == "yes" || pin.children.indices.contains(where: { pin[$0] == "hide" }) {
@@ -216,7 +219,7 @@ enum KiCadSchematicParser {
                              size: size, justify: effects?.child("justify")?[1])
             }
             instances.append(Instance(reference: reference, unit: unit, origin: origin, turns: turns, mirror: mirror,
-                                      drawing: ImportedSymbol(elements: elements, value: value, fields: fields), pins: pins, rail: rail))
+                                      drawing: ImportedSymbol(elements: elements, value: value, fields: fields, pinNumber: pinNumber), pins: pins, rail: rail))
         }
 
         instances.removeAll { excluded.contains($0.reference) }

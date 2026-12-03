@@ -12,6 +12,7 @@ struct WorkbenchArchive: Codable, FileDocument {
         case additionalCounter(CounterChip)
         case analogSwitch(AnalogSwitchKind)
         case mechanicalSwitch(SwitchDesignation, selectsThrow3: Bool)
+        case rotaryEncoder(transitionInterval: Double)
         case pinHeader(PinHeaderKind)
         case resistance(Double, ResistanceUnit)
         case capacitance(CapacitorKind, Double)
@@ -30,6 +31,7 @@ struct WorkbenchArchive: Codable, FileDocument {
             switch part.component {
             case let header as PinHeader: self = .pinHeader(header.kind)
             case let contact as MechanicalSwitch: self = .mechanicalSwitch(contact.designation, selectsThrow3: contact.selectsThrow3)
+            case let encoder as RotaryEncoder: self = .rotaryEncoder(transitionInterval: encoder.transitionInterval)
             case let device as AnalogSwitch: self = .analogSwitch(device.kind)
             case is CD4011: self = .cd4011
             case is CD40106: self = .cd40106
@@ -180,6 +182,9 @@ struct WorkbenchArchive: Codable, FileDocument {
             case .pinHeader(let kind): component = PinHeader(kind)
             case .mechanicalSwitch(let designation, let selectsThrow3):
                 component = MechanicalSwitch(designation, selectsThrow3: selectsThrow3)
+            case .rotaryEncoder(let interval):
+                guard RotaryEncoder.intervalRange.contains(interval) else { throw ArchiveError.invalidCircuit }
+                component = RotaryEncoder(transitionInterval: interval)
             case .analogSwitch(let kind): component = AnalogSwitch(kind)
             case .cd4011: component = CD4011()
             case .cd40106: component = CD40106()

@@ -52,7 +52,8 @@ struct ImportedSymbol: Codable {
         return localReflection(offset, turns: turns)
     }
 
-    init(elements: [KiCadExpression], value: String, fields: [Field]) {
+    init(elements: [KiCadExpression], value: String, fields: [Field],
+         pinNumber: (String) -> Int? = { Int($0) }) {
         self.value = value
         self.fields = fields
         graphics = elements.compactMap { node in
@@ -77,7 +78,7 @@ struct ImportedSymbol: Codable {
         }
         var numbers: Set<Int> = []
         pins = elements.compactMap { node in
-            guard node[0] == "pin", let number = node.child("number")?[1].flatMap(Int.init),
+            guard node[0] == "pin", let number = node.child("number")?[1].flatMap(pinNumber),
                   let at = node.child("at"), let point = at.point,
                   let angle = at[3].flatMap(Double.init), angle.isFinite, angle.truncatingRemainder(dividingBy: 90) == 0,
                   let length = node.child("length")?[1].flatMap(Double.init), length >= 0,

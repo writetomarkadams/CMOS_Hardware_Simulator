@@ -206,6 +206,7 @@ extension CGPoint {
 extension WorkbenchPart {
     func librarySymbol(for appearance: ComponentAppearance) -> KiCadSymbol? {
         if appearance == .schematic && component is MAN74A { return .man74aSchematic }
+        if appearance == .physicalDIP && component is RotaryEncoder { return .rotaryEncoderPhysical }
         if appearance == .physicalDIP, let axialPackageSymbol { return axialPackageSymbol }
         return librarySymbol
     }
@@ -223,6 +224,7 @@ extension WorkbenchPart {
         let symbol: KiCadSymbol?
         switch component {
         case let header as PinHeader: symbol = KiCadSymbol.pinHeaders[header.kind]
+        case is RotaryEncoder: symbol = KiCadSymbol.rotaryEncoder
         case let device as MechanicalSwitch: symbol = KiCadSymbol.mechanicalSwitches[device.designation]
         case let device as AnalogSwitch: symbol = KiCadSymbol.analogSwitches[device.kind]
         case is NE555: symbol = KiCadSymbol.ne555

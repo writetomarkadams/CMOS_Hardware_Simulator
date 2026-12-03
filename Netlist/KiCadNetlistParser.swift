@@ -59,6 +59,7 @@ enum KiCadNetlistParser {
                                         footprint: part.child("footprint")?[1])
         }
 
+        let encoders = Set(parts.filter { $0.library == "Device" && $0.symbol == "RotaryEncoder_Switch" }.map(\.reference))
         var ids: Set<String> = []
         var assigned: [ImportedCircuit.Terminal: String] = [:]
         let connections = try nets.children.filter { $0[0] == "net" }.map { net in
@@ -72,7 +73,8 @@ enum KiCadNetlistParser {
                       let pin = node.child("pin")?[1], !pin.isEmpty else {
                     throw ImportError.malformed("Missing pin or unknown component reference in \(name).")
                 }
-                let terminal = ImportedCircuit.Terminal(reference: reference, pin: pin)
+                let number = encoders.contains(reference) ? RotaryEncoder.importPin(pin).map(String.init) ?? "pad \(pin)" : pin
+                let terminal = ImportedCircuit.Terminal(reference: reference, pin: number)
                 if let previous = assigned[terminal] {
                     guard previous == id else {
                         throw ImportError.malformed("\(reference) pin \(pin) appears in multiple nets.")

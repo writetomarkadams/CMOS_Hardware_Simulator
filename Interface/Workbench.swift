@@ -146,7 +146,7 @@ struct WorkbenchPart: Identifiable {
         if component is Capacitor { return "C\(id)" }
         if component is Resistor { return "R\(id)" }
         if component is Diode1N4148 || component is LED3mm { return "D\(id)" }
-        if component is MechanicalSwitch { return "SW\(id)" }
+        if component is any MomentaryMechanicalContact { return "SW\(id)" }
         if component is Transistor { return "Q\(id)" }
         return nil
     }
@@ -511,6 +511,15 @@ final class Workbench {
         document = Document(url: nil, savedRevision: initialRevision)
     }
     @ObservationIgnored private var runningClocks: [RunningClock] = []
+    private struct EncoderRotation {
+        let encoder: RotaryEncoder
+        var directions: ArraySlice<Bool>
+        var transition = 0
+        var deadline: Double
+        let interval: Double
+    }
+
+    @ObservationIgnored private var encoderRotations: [EncoderRotation] = []
     private(set) var hasRunningClocks = false
     private(set) var clockIsBehind = false
 
@@ -595,6 +604,7 @@ final class Workbench {
         let ledColours: [Int: LEDIndicatorSymbol.LampColour]
         let resistances: [(Resistor, Double, ResistanceUnit)]
         let capacitances: [(Capacitor, Double)]
+        let encoderIntervals: [(RotaryEncoder, Double)]
         let scopeProbes: [Int: ScopeProbe]
         let nextPartID: Int
         let nextChipNumber: Int
@@ -626,6 +636,10 @@ final class Workbench {
              capacitances: parts.compactMap { part in
                  guard let capacitor = part.component as? Capacitor else { return nil }
                  return (capacitor, capacitor.value)
+             },
+             encoderIntervals: parts.compactMap { part in
+                 guard let encoder = part.component as? RotaryEncoder else { return nil }
+                 return (encoder, encoder.transitionInterval)
              },
              scopeProbes: scopeProbes, nextPartID: nextPartID, nextChipNumber: nextChipNumber, nextWireID: nextWireID)
     }
@@ -691,6 +705,7 @@ final class Workbench {
             resistor.setResistance(value, unit: unit)
         }
         for (capacitor, value) in edit.capacitances { capacitor.setCapacitance(value) }
+        for (encoder, interval) in edit.encoderIntervals { encoder.transitionInterval = interval }
         nextPartID = edit.nextPartID
         nextChipNumber = edit.nextChipNumber
         nextWireID = edit.nextWireID
@@ -1316,8 +1331,9 @@ final class Workbench {
         rebuildNets()
     }
 
-    func setPressed(_ pressed: Bool, for contact: MechanicalSwitch) {
-        guard contact.designation == .pushButton, contact.isPressed != pressed,
+    func setPressed(_ pressed: Bool, for contact: any MomentaryMechanicalContact) {
+        if let mechanical = contact as? MechanicalSwitch, mechanical.designation != .pushButton { return }
+        guard contact.isPressed != pressed,
               parts.contains(where: { $0.component === contact }) else { return }
         guard prepareSimulationEdit() else { return }
         contact.setPressed(pressed)
@@ -1326,11 +1342,37 @@ final class Workbench {
 
     @discardableResult
     func releasePressedSwitches() -> Bool {
-        let pressed = parts.compactMap { $0.component as? MechanicalSwitch }.filter(\.isPressed)
+        let pressed = parts.compactMap { $0.component as? any MomentaryMechanicalContact }.filter(\.isPressed)
         guard !pressed.isEmpty, prepareSimulationEdit() else { return false }
         for contact in pressed { contact.setPressed(false) }
         settle()
         return true
+    }
+
+    func rotateEncoder(_ encoder: RotaryEncoder, by detents: Int) {
+        guard detents != 0, parts.contains(where: { $0.component === encoder }) else { return }
+        if !hasRunningClocks { _ = prepareSimulationEdit() }
+        guard let count = Int(exactly: detents.magnitude) else { return }
+        let directions = repeatElement(detents > 0, count: count)
+        if let index = encoderRotations.firstIndex(where: { $0.encoder === encoder }) {
+            encoderRotations[index].directions.append(contentsOf: directions)
+        } else {
+            encoderRotations.append(EncoderRotation(encoder: encoder, directions: ArraySlice(directions),
+                                                    deadline: servicedTime + encoder.transitionInterval,
+                                                    interval: encoder.transitionInterval))
+        }
+        updateClockStatus()
+    }
+
+    func canSetEncoderInterval(_ encoder: RotaryEncoder) -> Bool {
+        !encoderRotations.contains { $0.encoder === encoder }
+    }
+
+    func setEncoderInterval(_ seconds: Double, for encoder: RotaryEncoder) {
+        guard RotaryEncoder.intervalRange.contains(seconds), seconds != encoder.transitionInterval,
+              canSetEncoderInterval(encoder), parts.contains(where: { $0.component === encoder }),
+              recordEdit() else { return }
+        encoder.transitionInterval = seconds
     }
 
     func toggleContact(_ contact: MechanicalSwitch) {
@@ -1695,10 +1737,10 @@ final class Workbench {
     private func prepareSimulationEdit() -> Bool {
         if hasRunningClocks {
             let frontier = ClockBoundary(time: servicedTime, exact: exactFrontier)
-            if earliestClockIndex(through: frontier) != nil {
+            if earliestClockIndex(through: frontier) != nil || encoderRotationIndex(through: frontier.time) != nil {
                 serviceSimulation(through: frontier)
             }
-            return earliestClockIndex(through: frontier) == nil
+            return earliestClockIndex(through: frontier) == nil && encoderRotationIndex(through: frontier.time) == nil
         }
         if let timeSource {
             let now = timeSource()
@@ -1752,6 +1794,27 @@ final class Workbench {
         return runningClocks[exact].precedes(runningClocks[legacy]) ? exact : legacy
     }
 
+    private func encoderRotationIndex(through time: Double) -> Int? {
+        encoderRotations.indices.filter { encoderRotations[$0].deadline <= time }
+            .min { encoderRotations[$0].deadline < encoderRotations[$1].deadline }
+    }
+
+    private func advanceEncoder(_ index: Int) {
+        var rotation = encoderRotations[index]
+        rotation.encoder.transition(clockwise: rotation.directions.first!)
+        rotation.transition += 1
+        if rotation.transition == 4 {
+            rotation.directions.removeFirst()
+            rotation.transition = 0
+        }
+        if rotation.directions.isEmpty {
+            encoderRotations.remove(at: index)
+        } else {
+            rotation.deadline += rotation.interval
+            encoderRotations[index] = rotation
+        }
+    }
+
     // A deterministic entry point also allows tests to verify elapsed-time scheduling.
     func serviceSimulation(until now: Double) {
         serviceSimulation(through: ClockBoundary(time: now, exact: LogicalClockTime(workbenchSeconds: now)))
@@ -1764,11 +1827,16 @@ final class Workbench {
         let oscillators = oscillatorParts
         var stable = true
         for _ in 0..<4_096 {
-            let index = earliestClockIndex(through: horizon)
+            let clockIndex = earliestClockIndex(through: horizon)
+            let clockTarget = clockIndex.map { min(now, runningClocks[$0].nextEdge) } ?? now
+            let encoderIndex = encoderRotationIndex(through: now)
+            let encoderTarget = encoderIndex.map { encoderRotations[$0].deadline } ?? .infinity
+            let useEncoder = encoderTarget < clockTarget || (encoderTarget == clockTarget && clockIndex == nil)
+            let index = useEncoder ? nil : clockIndex
             let start = servicedTime
-            guard start < now || index != nil else { break }
-            let target = index.map { max(start, min(now, runningClocks[$0].nextEdge)) } ?? now
-            let exactTarget = index == nil ? horizon.exact : index.flatMap { runningClocks[$0].event?.deadline }
+            guard start < now || index != nil || useEncoder else { break }
+            let target = max(start, useEncoder ? encoderTarget : clockTarget)
+            let exactTarget = useEncoder ? nil : (index == nil ? horizon.exact : index.flatMap { runningClocks[$0].event?.deadline })
 
             var schedulesChanged = false
             var reachedTarget = target == start
@@ -1805,6 +1873,13 @@ final class Workbench {
                 captureScope(at: servicedTime, stable: edgeStable)
                 synchronizeOscillators(oscillators)
                 delivered = true
+            } else if useEncoder, let encoderIndex, reachedTarget, !schedulesChanged {
+                advanceEncoder(encoderIndex)
+                let edgeStable = engine.settle()
+                stable = stable && edgeStable
+                captureScope(at: servicedTime, stable: edgeStable)
+                synchronizeOscillators(oscillators)
+                delivered = true
             } else if !engine.hasTimingNetworks {
                 captureScope(at: servicedTime, stable: stable)
             }
@@ -1815,7 +1890,8 @@ final class Workbench {
         isStable = stable
         updateClockStatus()
         publishReadings()
-        let behind = now - servicedTime > 0.1 || earliestClockIndex(through: horizon) != nil
+        let behind = now - servicedTime > 0.1 || earliestClockIndex(through: horizon) != nil ||
+            encoderRotationIndex(through: now) != nil
         if behind != clockIsBehind { clockIsBehind = behind }
     }
 
@@ -1862,7 +1938,7 @@ final class Workbench {
     }
 
     private func updateClockStatus() {
-        let running = !runningClocks.isEmpty || engine.hasTimingNetworks
+        let running = !runningClocks.isEmpty || !encoderRotations.isEmpty || engine.hasTimingNetworks
         if running != hasRunningClocks { hasRunningClocks = running }
         if !running && clockIsBehind { clockIsBehind = false }
     }
@@ -1888,7 +1964,7 @@ final class Workbench {
                      componentAppearance: archive.savedComponentAppearance, wires: loaded.wires, junctions: archive.junctions,
                      schematicMarks: archive.schematicMarks ?? [],
                      positions: loaded.positions, rotations: loaded.rotations,
-                     clockFrequencies: loaded.frequencies, ledColours: loaded.colours, resistances: [], capacitances: [],
+                     clockFrequencies: loaded.frequencies, ledColours: loaded.colours, resistances: [], capacitances: [], encoderIntervals: [],
                      scopeProbes: loaded.scopeProbes, nextPartID: (loaded.parts.map(\.id).max() ?? 0) + 1,
                      nextChipNumber: loaded.nextChipNumber,
                      nextWireID: (archive.wires.map(\.id) + Array(archive.junctions.keys)).max().map { $0 + 1 } ?? 1),
@@ -1916,7 +1992,7 @@ final class Workbench {
                      positions: (append ? positions : [:]).merging(imported.positions) { _, incoming in incoming },
                      rotations: (append ? rotations : [:]).merging(imported.rotations) { _, incoming in incoming },
                      clockFrequencies: (append ? clockFrequencies : [:]).merging(imported.clockFrequencies) { _, incoming in incoming },
-                     ledColours: append ? ledColours : [:], resistances: [], capacitances: [],
+                     ledColours: append ? ledColours : [:], resistances: [], capacitances: [], encoderIntervals: [],
                      scopeProbes: append ? scopeProbes : [:], nextPartID: imported.nextPartID,
                      nextChipNumber: imported.nextChipNumber, nextWireID: imported.nextWireID))
         return imported.parts.first
@@ -1934,6 +2010,18 @@ final class Workbench {
     }
 
     private func rebuildNets(removedWires: [WorkbenchWire] = [], establishingCounterInputs: Bool = false) {
+        if !encoderRotations.isEmpty {
+            encoderRotations.removeAll { rotation in
+                guard !parts.contains(where: { $0.component === rotation.encoder }) else { return false }
+                for _ in 0..<rotation.transition {
+                    rotation.encoder.transition(clockwise: !rotation.directions.first!)
+                }
+                return true
+            }
+        }
+        for case let encoder as RotaryEncoder in engine.components where !parts.contains(where: { $0.component === encoder }) {
+            encoder.setPressed(false)
+        }
         engine = SimulationEngine(preservingClockSamplesFrom: engine)
         engine.automaticallyPowerChips = powerMode == .automatic
         var registered: Set<ObjectIdentifier> = []
@@ -2065,6 +2153,7 @@ final class Workbench {
         let engine = engine
         return { stable in
             guard stable else { return .logic(.undefined) }
+            if engine.timingVoltageIsUndefined(on: net) { return .logic(.undefined) }
             if let voltage = engine.timingVoltage(on: net), voltage.isFinite { return .voltage(voltage) }
             if let voltage = net.dcVoltage { return .voltage(voltage) }
             return .logic(net.state)

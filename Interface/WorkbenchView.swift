@@ -116,6 +116,14 @@ struct WorkbenchView: View {
                 instrumentStrip
             }
 
+            if selectedParts.count == 1,
+               let part = bench.parts.first(where: { selectedParts.contains($0.id) }),
+               let encoder = part.component as? RotaryEncoder {
+                Divider()
+                RotaryEncoderControls(part: part, encoder: encoder, bench: bench)
+                    .id(part.id)
+            }
+
             if scopeDocked {
                 Divider()
                 OscilloscopeView(bench: bench, voltageRange: $scopeWindow.voltageRange,
@@ -1580,6 +1588,9 @@ struct WorkbenchView: View {
                     }
                 }
                 .frame(width: packageLayout.size.width, height: packageLayout.size.height, alignment: .topLeading)
+            } else if let encoder = part.component as? RotaryEncoder {
+                RotaryEncoderSymbol(part: part, encoder: encoder, bench: bench, isSelected: isSelected,
+                                    select: select, rotate: rotate)
             } else if let contact = part.component as? MechanicalSwitch, let symbol = part.librarySymbol {
                 MechanicalSwitchSymbol(symbol: symbol, part: part, contact: contact, bench: bench,
                                        isSelected: isSelected, select: select, rotate: rotate)

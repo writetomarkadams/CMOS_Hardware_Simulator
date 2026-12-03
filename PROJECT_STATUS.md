@@ -4,7 +4,7 @@
 **Platform:** macOS / SwiftUI / Xcode  
 **Repository:** https://github.com/writetomarkadams/CMOS_Hardware_Simulator  
 **Branch:** main  
-**Last updated:** 30 November 2026\
+**Last updated:** 4 December 2026\
 **Project root:** /Users/mark.adams/Documents/GitHub/CMOS_Hardware_Simulator
 
 Use this project root for all development. Leave the previous project location untouched.
@@ -16,6 +16,25 @@ A macOS application for building and simulating electronic circuits, with an ini
 The application opens directly into the Circuit Workbench. Users can place components, wire individual physical pins, configure sources and indicators, and run digital simulations. The longer-term target is a complete CMOS 12/24-hour clock.
 
 The macOS app includes an AppIcon asset in Debug and Release. The built app keeps the bundle name CMOS4000Simulator.
+
+### Phases RC.3 and RC.4 — Manual RC acceptance and rotary encoder
+
+- The owner manually accepted the RC.3 switch, RC and CD40106 fixture. The separately observed GUI issues remain deferred. On 4 December 2026 the owner also confirmed RC.4 manual acceptance, including the native slider interaction.
+- The 20-detent encoder has passive A, B, C, S1 and S2 terminals. With C grounded and external pull-ups, A leads B clockwise. Each detent queues four contact changes, each settled separately. The default interval is 5 ms per transition and the Workbench accepts 0.1–1,000 ms. The native slider recentres after a drag, and the physical shaft retains its simulated position. The independent push switch closes S1 to S2 while held.
+- KiCad schematic and netlist import support `Device:RotaryEncoder_Switch`. The terminal names and native physical pad order were verified against the installed KiCad 10 symbol and vertical Alps EC11E switch footprint. Pending movement, push state and shaft angle are transient. Archives retain the part, wiring, placement and transition interval.
+- The native ARM64 Debug build and 68 tests across eight focused suites passed. The validated disposable 1 Hz clock passed startup and all 3,601 rising edges, including both carry boundaries. Encoder integration into the six-digit clock remains a separate task. See [Phase RC.4](docs/history/PHASE_HISTORY.md#phase-rc4--rotary-encoder-with-integrated-push-switch).
+
+### Phase RC.2 — Grounded RC inputs on the CD40106
+
+- A supported grounded node can feed one or more CD40106 inputs. The existing Schmitt model evaluates the voltage at its 2.9 V rising and 1.9 V falling thresholds. The RC solver schedules only crossings that can change a receiver's state and settles at the crossing independently of scope refresh. A mechanical contact wired directly to physical ground discharges the node immediately.
+- The 10 kΩ / 100 nF fixture measured **0.867500568 ms** from 0 V to the rising threshold with a 5 V source and **0.967584026 ms** from 5 V to the falling threshold with a 0 V source. An unreachable threshold produces no edge. Open resistor sources leave the stored charge available, and an undefined source produces X while the ground clamp is open.
+- The native ARM64 Debug build and all 57 selected tests across seven suites passed. The validated 1 Hz clock passed startup and 3,601 rising edges from a disposable archive copy, including seconds-to-minutes and minutes-to-hours carry. See [Phase RC.2](docs/history/PHASE_HISTORY.md#phase-rc2--grounded-rc-and-cd40106-integration).
+
+### Phase RC.1 — Grounded RC electrical correctness
+
+- Standalone grounded RC uses the resolved physical ground rail, including through a closed mechanical contact. A logic LOW alone cannot establish that reference. Opening the ground return suspends integration and hides the ground-referenced voltage. Reclosing it resumes from the stored capacitor voltage.
+- A high-impedance resistor source contributes no current. An undefined strong source suspends the whole network and the scope reports X, even with other driven legs. When the sources resolve, the solver resumes from the last stored voltage. Charge evolution while the source is undefined is outside the ideal model.
+- The native ARM64 Debug build passed. All 51 selected tests across six suites passed. A disposable copy of the validated 1 Hz clock passed startup and 3,601 rising edges, including 00:00:59 → 00:01:00 and 00:59:59 → 01:00:00. Both validated reference archives retained their recorded hashes. See [Phase RC.1](docs/history/PHASE_HISTORY.md#phase-rc1--grounded-rc-electrical-correctness).
 
 ### Workbench changes verified on 27 November 2026
 
@@ -207,7 +226,7 @@ See [Phase 4 in the verification history](docs/history/PHASE_HISTORY.md#workbenc
 
 - Choose **Import Circuit…** and open a modern single-sheet `.kicad_sch`. The existing preview lists mapped parts, physical pins, nets and omissions before Add or Replace changes the workbench. Both options support Undo and Redo. The existing KiCad netlist path still uses grid placement and automatic routing.
 - The importer reads embedded symbol definitions and uses the reference, value, unit, physical pin positions, rotation and mirror from the file. It resolves source connectivity before translating, uniformly scaling and projecting pin endpoints, wire vertices, junctions and annotations onto the Workbench grid. Orthogonal wire segments retain their source direction. Off-grid source geometry can shift slightly or visually overlap after projection. For diagonal source segments, the parser resolves the source connectivity first, then the preview warns that the drawing will use right-angle bends. Converted lines can overlap or cross other lines visually. Electrical connections use the original endpoints, junctions and label links. The importer distinguishes shared endpoints, explicit junctions and label attachments from crossings. Matching single-sheet label names join nets electrically across the page.
-- The existing symbol allowlist and value parsers map supported CMOS devices, discrete parts, NE555, MAN74A/MAN72A and compatible 2-, 3- and 8-pin headers, the 2×8 IDC header (`Conn_02x08_Odd_Even`, odd pins left, even pins right) and `Oscillator:CXO_DIP8`. KiCad does not store the oscillator frequency, so it imports at 1 MHz with a warning unless the value contains one such as `32.768kHz`. The rotary encoder (`Device:RotaryEncoder_Switch`) is not yet supported. Unknown parts, incompatible units and invalid values are reported. Only placed units are shown, and units of one package share a simulator component. Standard `power:+5V` and `power:GND` symbols supply their nets at their original locations. Other power symbols can name nets without driving them.
+- The existing symbol allowlist and value parsers map supported CMOS devices, discrete parts, NE555, MAN74A/MAN72A and compatible 2-, 3- and 8-pin headers, the 2×8 IDC header (`Conn_02x08_Odd_Even`, odd pins left, even pins right) and `Oscillator:CXO_DIP8`. KiCad does not store the oscillator frequency, so it imports at 1 MHz with a warning unless the value contains one such as `32.768kHz`. The rotary encoder (`Device:RotaryEncoder_Switch`) uses named pads A/B/C/S1/S2 in both native schematic and netlist import. Unknown parts, incompatible units and invalid values are reported. Only placed units are shown, and units of one package share a simulator component. Standard `power:+5V` and `power:GND` symbols supply their nets at their original locations. Other power symbols can name nets without driving them.
 - Imported components, wires, and simulator values are editable. Workbench JSON stores embedded graphics, rotations, reference/value fields, routes, label links, and no-connect markers. Scope channels can probe a supported physical pin or visible wire using the existing scope controls. Labels and sheet markers are source annotations and stay at their imported coordinates. Rename and re-export operations for KiCad files are outside this import workflow.
 - Hierarchical sheets and labels, buses, hidden implicit power connections, simulation-excluded parts and unsupported graphics are reported. Artwork and fonts use the Workbench renderer. Simulation continues to follow the simulator’s existing digital and NE555 models.
 - The local `Display_Module.kicad_sch` acceptance case imports all nine parts. Its 15 connected pin groups matched KiCad’s exported netlist. MAN74A pins 4 and 12 share the net on J1 pin 8, with no ground source in the file. Pin 9 retains its explicit no-connect marker. Tests cover split and unmarked crossings, explicit junctions, label-linked nets, mirrored and rotated pins, unsupported inputs, scope probes, archive round-trip, and netlist regression. The canonical macOS Xcode suite passed all 96 tests on 20 November 2026. Native checks confirmed preview, import, Save, Open, and attaching an oscilloscope probe to MAN74A pin 12 after reopening.
@@ -230,7 +249,7 @@ See [Phase 4 in the verification history](docs/history/PHASE_HISTORY.md#workbenc
 | NE555 | Digital latch plus ideal RC astable/monostable timing, active-LOW RESET, open-collector DISCH |
 | C_Polarized | Polarized capacitor, editable µF value; pin 1 positive / pin 2 negative |
 | C_Small | Non-polarized capacitor, editable nF value |
-| CD40106 | Six inverters with Schmitt hysteresis on recognised reset RC inputs and digital inversion otherwise |
+| CD40106 | Six inverters with Schmitt hysteresis on recognised grounded and supply-coupled RC inputs, with digital inversion on digital inputs |
 | CD4011 | Four NAND gates |
 | CD4027 | Two JK flip-flops, rising-edge clocking, asynchronous SET/RESET |
 | CD4060 | External-clock binary divider, falling-edge counting, asynchronous RESET |
@@ -452,7 +471,7 @@ New files save the selected power mode. Older version-1 files reopen in Explicit
 
 - CD40106 inputs driven by an RC network use the typical datasheet thresholds at VDD = 5 V (TI SCHS097F): VP 2.9 V and VN 1.9 V. The output goes LOW at or above VP, HIGH at or below VN and holds its level in between. An analog input that starts between the thresholds gives X until it crosses one. Digital inputs are unchanged. Minimum and maximum thresholds are not modelled, and hysteresis memory is lost with power.
 - `SupplyCoupledResetSystem` recognises exactly one polarized capacitor from +5 V to a node, one resistor from that node to ground, and the node feeding only CD40106 inputs. The capacitor starts discharged, the node steps to +5 V and decays as 5·exp(−t/RC). The simulator steps to the exact VN crossing, ln(5/1.9)·RC, about 0.9676 s for 1 s. Losing and restoring +5 V restarts the pulse, and editing the capacitor value keeps its charge.
-- Extra loads on the node, a reversed capacitor or a second capacitor show a warning on the CD40106 and use no RC model. This is not a general analog solver. Debounce networks are not modelled.
+- Extra loads on a supply-coupled reset node, a reversed reset capacitor or a second capacitor show a warning on the CD40106 and disable reset timing. Phase RC.2 separately supports the single-capacitor grounded debounce topology.
 - Scope probes on the reset node show its voltage. Tests are in `SupplyCoupledResetTests.swift`.
 
 ### Discrete diode and transistor DC model
@@ -561,16 +580,16 @@ Check commit and push status before switching Macs.
   SN74LS92 and SN74LS93 asynchronous reset and preset uncertainty.
 - Phase 5B and 5D include receiver-local X/Z clock histories for the migrated models. Phase 5E.3a groups supported exact periodic deadlines in the Workbench. Phase 5C cross-device lifecycle work is deferred.
 - Phase 6 reviews simulation convergence and feedback loops.
-- RC simulation is limited to the standard NE555 astable and monostable networks described above and the supply-coupled CD40106 power-on reset network. Standalone or arbitrary RC networks, multiple timing capacitors, extra timing-node loads, routing through analog switches, leakage, ESR, tolerances, saturation voltage and general analog node voltages are not modelled. Unsupported NE555 timing wiring produces a warning and X unless RESET is asserted. Unsupported CD40106 reset wiring produces a warning and falls back to digital input evaluation.
+- RC simulation covers the NE555 timing networks described above, the supply-coupled CD40106 power-on reset network and grounded RC nodes for the oscilloscope and CD40106 inputs. Arbitrary RC networks, multiple capacitors on a timing node, extra timing-node loads, leakage, ESR, tolerances, saturation voltage and general analog node voltages are outside these ideal models. Unsupported NE555 timing wiring produces a warning and X unless RESET is asserted. Unsupported CD40106 reset wiring produces a warning and falls back to digital input evaluation.
 - Leave CONT open or bypass it to GND with a capacitor. Externally driven control voltages remain unsupported and produce X unless RESET is asserted. C_Small may be reversed; reversed C_Polarized timing capacitors are rejected. Timing resistor supply and capacitor reference connections require actual +5 V/GND rail sources, even in Automatic Power mode.
 - Recognised timing capacitors start at 0 V after circuit rewiring/reopening or power restoration; retained real-world charge is not modelled. Value edits preserve the current ideal voltage. Recognised timing-node voltages are available to scope probes. General analog pin readings are outside these models. Capacitors otherwise remain open circuits in digital simulation.
 - CD4060 supports an external digital clock. Its RC/crystal oscillator circuitry is not simulated.
-- CD40106 applies typical Schmitt thresholds (VP 2.9 V, VN 1.9 V) only to inputs driven by a recognised supply-coupled RC reset network. Digital inputs are plain inversion, and minimum/maximum thresholds are not modelled.
+- CD40106 applies typical Schmitt thresholds (VP 2.9 V, VN 1.9 V) to inputs driven by a recognised supply-coupled reset or grounded RC network. Digital inputs are plain inversion, and minimum/maximum thresholds are not modelled.
 - The discrete DC operating-point model covers mixed diode and grounded-emitter transistor networks. General analog analysis, propagation delays, leakage, and back-powering remain future work.
 - Automatic supply voltage is currently fixed at 5 V.
 - High requested clock rates can exceed real-time processing capacity in larger circuits.
 - Phase 7 builds and verifies the complete 12/24-hour clock incrementally against the reference KiCad schematic.
-- Plan rotary encoder emulation for a future clock time-setting workflow.
+- RC.4 provides manually accepted rotary encoder emulation for bench fixtures. Integration into the six-digit clock remains open.
 - Expand the KiCad symbol allowlist and use the shared import topology for future schematic-image inputs.
 - Track user-reported editing and simulation issues as circuits become more complex.
 

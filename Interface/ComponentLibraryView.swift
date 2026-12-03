@@ -38,7 +38,7 @@ struct ComponentLibraryView: View {
         case analogSwitch(AnalogSwitchKind)
         case capacitor(CapacitorKind)
         case pinHeader(PinHeaderKind)
-        case cd4011, cd40106, cd4027, cd4070, cd4081, hc08, cd4518, timer555, counter, rippleCounter, transistor, resistor, diode, logicSwitch, logicInput, clock, oscillatorDIP8, led, led3mm, mechanicalSwitch, oscilloscope
+        case cd4011, cd40106, cd4027, cd4070, cd4081, hc08, cd4518, timer555, counter, rippleCounter, transistor, resistor, diode, logicSwitch, logicInput, clock, oscillatorDIP8, led, led3mm, mechanicalSwitch, rotaryEncoder, oscilloscope
 
         var id: Self { self }
 
@@ -69,6 +69,7 @@ struct ComponentLibraryView: View {
             case .resistor: "R_Small"
             case .diode: "1N4148"
             case .mechanicalSwitch: "Switch"
+            case .rotaryEncoder: "Rotary Encoder"
             case .power(let rail): rail.rawValue
             case .logicSwitch: "Logic Switch"
             case .logicInput: "Logic Input"
@@ -108,6 +109,7 @@ struct ComponentLibraryView: View {
             case .resistor: "Resistor"
             case .diode: "Switching Diode"
             case .mechanicalSwitch: "Normally Open Push Button · Selectable SPDT"
+            case .rotaryEncoder: "20 detents · Quadrature and momentary push switch"
             case .power(.fiveVolts): "Power supply · Logic HIGH"
             case .power(.ground): "Ground · Logic LOW"
             case .logicSwitch: "Manual HIGH or LOW output"
@@ -129,6 +131,7 @@ struct ComponentLibraryView: View {
             case .power(.fiveVolts): "arrow.up"
             case .power(.ground): "arrow.down"
             case .logicSwitch, .mechanicalSwitch: "switch.2"
+            case .rotaryEncoder: "dial.medium"
             case .logicInput: "0.square"
             case .clock, .oscillatorDIP8, .oscilloscope: "waveform.path"
             case .led, .led3mm: "lightbulb"
@@ -169,7 +172,7 @@ struct ComponentLibraryView: View {
         case .ls: entries = CounterChip.allCases.filter(\.isTTL).map(Entry.additionalCounter)
         case .discrete: entries = [.transistor, .diode, .led3mm]
         case .passives: entries = [.resistor, .capacitor(.polarized), .capacitor(.small)]
-        case .switches: entries = [.mechanicalSwitch, .logicSwitch]
+        case .switches: entries = [.mechanicalSwitch, .rotaryEncoder, .logicSwitch]
         case .displays: entries = [.led, .sevenSegmentDisplay, .commonAnodeDisplay]
         case .sources: entries = [.power(.fiveVolts), .power(.ground), .logicInput, .clock, .oscillatorDIP8]
         case .instruments: entries = [.oscilloscope]
@@ -315,6 +318,8 @@ struct ComponentLibraryView: View {
             bench.add(rail.rawValue, component: WorkbenchPower(rail))
         case .mechanicalSwitch:
             bench.add("Switch", component: MechanicalSwitch())
+        case .rotaryEncoder:
+            bench.add("Rotary Encoder", component: RotaryEncoder())
         case .logicSwitch:
             bench.add("Switch", component: WorkbenchSwitch())
         case .logicInput:
