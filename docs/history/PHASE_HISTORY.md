@@ -3806,3 +3806,76 @@ remapped endpoints, colours, waypoints and routing attributes. Native
 headless ChipSim passed startup and 3,601 rising edges at 1 Hz, including
 00:00:59 → 00:01:00 and 00:59:59 → 01:00:00. The original archive retained
 SHA-256 `73b868e852a123d0348e506ea2ecfeafec4e93eefacb80c3f0e2b99cb9317754`.
+
+
+## Workbench Phase 3 — Junction and wire segment snapping
+
+Verified on 3 December 2026 against baseline
+`2af6dce433d11b782a30fb2a54d704229ba62ccd`. A free terminal on an unwired or
+partially wired supported two-pin part can join an existing junction or a
+grid-aligned point on a visible wire. The preview uses the existing green
+ring and Option suppression. A unique Phase 1 or Phase 2 paired contact
+takes priority. For a branch-only match, grid candidates must identify one
+free terminal and one net. A tie between branch points falls back to
+ordinary placement, as do independent wire crossings and overlaps.
+
+A successful split reuses the wire editor's junction and scope remapping.
+The two resulting sections keep the original colour and rendered route.
+The first keeps the old wire ID, and the second gets a fresh ID. A scope
+probe at the split becomes junction-attached. Before and after probes
+retain their positions on the corresponding sections. An existing junction
+takes the branch directly. The added contact becomes a visible lead if
+the component is moved away. The move and electrical edit share one undo
+entry and use the existing archive format and simulation engine.
+
+The native arm64 Debug build and three focused suites passed. The 11 tests
+ran 15 executions covering both appearances, horizontal and vertical
+splits, junction reuse, diode orientation, partially wired components,
+crossings, overlaps, probe placement, archive round-trip and Undo/Redo.
+Option suppression was exercised through the placement operation.
+Live pointer and Option-key interaction were outside this run. The owner
+subsequently confirmed successful Phase 3 manual acceptance on 3 December
+2026.
+
+On a disposable `261203-2_AND_gate_12-24_hour_clock.json` copy, Phase 1
+replacement of R3 and D4 preserved all 367 original wire IDs and routes.
+Phase 3 added a capacitor branch by splitting wire 17 at (1530, 40).
+Save/Open preserved all original electrical nets and the new branch.
+Native headless ChipSim checked startup and 3,601 rising edges, including
+00:00:59 → 00:01:00 and 00:59:59 → 01:00:00. Both validated reference
+archives retained their pre-run SHA-256 hashes.
+
+
+## Workbench Phase 4 — Transistor snapping
+
+Verified on 3 December 2026. The Workbench uses the existing physical pin
+numbers and appearance geometry for 2N3904, BC547B and 2N3906. One free
+terminal can attach per drop, with the user's rotation and existing
+attachments preserved. A partially wired transistor cannot snap its free
+pin back to either net already attached to it. Several qualifying pins
+or independent target nets cause ordinary placement. The earlier two-pin
+replacement path remains available to supported two-pin parts.
+
+The normal native arm64 Debug build and three focused suites passed
+(14 tests across 20 executions). Coverage included independent base,
+collector and emitter connections, the two lead orders, both appearances,
+junction and wire segment attachment, partial wiring, ambiguous matches,
+Undo/Redo and archive round-trip. The placement tests exercised Option
+suppression through the existing flag. Live pointer and Option-key
+interaction were outside this run.
+
+On a disposable copy of `261203-2_AND_gate_12-24_hour_clock.json`, Q3
+(2N3904) was replaced. The ordinary wire editor reconnected the base
+and collector, and the free emitter snapped to the loose end of wire 564.
+Save/Open preserved the partition of original electrical terminals and
+all 367 original wire IDs. Native headless ChipSim passed startup and
+3,601 rising edges at the saved 1 Hz, including 00:00:59 → 00:01:00 and
+00:59:59 → 01:00:00. Both validated reference archives retained their
+pre-run SHA-256 hashes.
+
+On 3 December 2026, the owner authorised committing and pushing both
+Workbench phases to `origin/main`. Phase 4 manual acceptance remains
+unconfirmed. The validated archive hashes are:
+
+- Golden Master `AND_gate_12-24_Clock.json` — `f6c6fd07bca28161a9278b367cb7c4a79fad85fa79f5bfcc6f8d82f3c2bf324e`
+- `261203-2_AND_gate_12-24_hour_clock.json` — `73b868e852a123d0348e506ea2ecfeafec4e93eefacb80c3f0e2b99cb9317754`

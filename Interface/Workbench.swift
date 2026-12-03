@@ -725,9 +725,23 @@ final class Workbench {
         positions[id] = position
     }
 
+    fileprivate enum PlacementTarget: Equatable {
+        case terminal(WorkbenchTerminal)
+        case junction(WorkbenchTerminal)
+        case segment(WireSplit)
+    }
+
+    fileprivate struct WireSplit: Equatable {
+        let id: Int
+        let point: CGPoint
+        let before: [CGPoint]
+        let after: [CGPoint]
+        let fraction: Double
+    }
+
     fileprivate struct PlacementContact {
         let source: WorkbenchTerminal
-        let target: WorkbenchTerminal
+        let target: PlacementTarget
         let point: CGPoint
         let offset: CGPoint
     }
@@ -792,10 +806,11 @@ final class Workbench {
         guard snappingEnabled, ids.count == 1, let id = ids.first,
               let part = parts.first(where: { $0.id == id }),
               part.component is Resistor || part.component is Capacitor
-                || part.component is Diode1N4148 || part.component is LED3mm else { return movement }
+                || part.component is Diode1N4148 || part.component is LED3mm
+                || part.component is Transistor else { return movement }
 
         let occupied = Set(wires.flatMap { [$0.first, $0.second] })
-        let sources = [1, 2].map { WorkbenchTerminal(partID: id, pinNumber: $0) }
+        let sources = part.pins.keys.sorted().map { WorkbenchTerminal(partID: id, pinNumber: $0) }
         guard sources.contains(where: { !occupied.contains($0) }) else { return movement }
 
         let origin = positions[id] ?? CGPoint(x: 20, y: 20)
@@ -835,57 +850,180 @@ final class Workbench {
         let incident = Dictionary(grouping: wires.flatMap { wire in
             [wire.first, wire.second].filter(\.isJunction).map { ($0, wire) }
         }, by: { $0.0 })
-        let existingNet = sources.compactMap { circuitNet(at: $0) }.first
+        let existingNets = Set(sources.compactMap { circuitNet(at: $0).map(ObjectIdentifier.init) })
         for (junction, point) in junctions where !movement.junctions.contains(junction) {
             let terminal = WorkbenchTerminal.junction(junction)
             locations[terminal] = point
             // Archives represent loose ends as single-wire junctions.
             if let attached = incident[terminal], attached.count == 1, attached[0].1.sourceRoute != .alias,
-               let net = circuitNet(at: terminal), net !== existingNet {
+               let net = circuitNet(at: terminal), !existingNets.contains(ObjectIdentifier(net)) {
                 eligible.insert(terminal)
             }
         }
 
-        func matches(for source: WorkbenchTerminal) -> [PlacementContact] {
+        let routes = wires.compactMap { wire -> (wire: WorkbenchWire, points: [CGPoint])? in
+            guard !movement.includes(wire.first), !movement.includes(wire.second),
+                  let start = locations[wire.first], let end = locations[wire.second],
+                  wire.isDrawn(from: start, to: end) else { return nil }
+            return (wire, wire.route(from: start, to: end))
+        }
+
+        func alignedOffset(from pin: CGPoint, to target: CGPoint, near proposed: CGPoint) -> CGPoint? {
+            let offset = CGPoint(x: target.x - pin.x, y: target.y - pin.y)
+            guard hypot(target.x - proposed.x, target.y - proposed.y) <= tolerance,
+                  close(offset, WorkbenchWire.snap(offset)) else { return nil }
+            return offset
+        }
+
+        func sourcePoints(_ source: WorkbenchTerminal) -> (pin: CGPoint, proposed: CGPoint)? {
             guard !occupied.contains(source),
                   let pin = layout.location(of: source.pinNumber, at: origin, turns: turns,
-                                            imported: part.importedSymbol != nil) else { return [] }
-            let proposed = CGPoint(x: pin.x + translation.width, y: pin.y + translation.height)
+                                            imported: part.importedSymbol != nil) else { return nil }
+            return (pin, CGPoint(x: pin.x + translation.width, y: pin.y + translation.height))
+        }
+
+        func matches(for source: WorkbenchTerminal) -> [PlacementContact] {
+            guard let (pin, proposed) = sourcePoints(source) else { return [] }
             return eligible.compactMap { target in
                 guard let point = locations[target],
-                      hypot(point.x - proposed.x, point.y - proposed.y) <= tolerance else { return nil }
-                let offset = CGPoint(x: point.x - pin.x, y: point.y - pin.y)
-                guard close(offset, WorkbenchWire.snap(offset)) else { return nil }
-                return PlacementContact(source: source, target: target, point: point, offset: offset)
+                      let offset = alignedOffset(from: pin, to: point, near: proposed) else { return nil }
+                return PlacementContact(source: source, target: .terminal(target), point: point, offset: offset)
             }
         }
 
-        func clear(_ contact: PlacementContact) -> Bool {
-            !locations.contains { $0.key != contact.target && close($0.value, contact.point) }
-        }
-        let first = matches(for: sources[0])
-        let second = matches(for: sources[1])
-        var pairs: [[PlacementContact]] = []
-        for a in first where clear(a) {
-            for b in second where a.target != b.target && close(a.offset, b.offset) && clear(b) {
-                if let net = circuitNet(at: a.target), net === circuitNet(at: b.target) { continue }
-                if let pin = pinIdentities[a.target], pin == pinIdentities[b.target] { continue }
-                pairs.append([a, b])
+        func net(for target: PlacementTarget) -> Net? {
+            switch target {
+            case .terminal(let terminal), .junction(let terminal): return circuitNet(at: terminal)
+            case .segment(let split):
+                return routes.first { $0.wire.id == split.id }.flatMap { circuitNet(at: $0.wire.first) }
             }
+        }
+
+        func clear(_ contact: PlacementContact, checkingRoutes: Bool = true) -> Bool {
+            let terminal: WorkbenchTerminal?
+            switch contact.target {
+            case .terminal(let value), .junction(let value): terminal = value
+            case .segment: terminal = nil
+            }
+            guard !locations.contains(where: { $0.key != terminal && close($0.value, contact.point) }) else { return false }
+            guard checkingRoutes else { return true }
+            let targetNet = net(for: contact.target)
+            return !routes.contains { route in
+                circuitNet(at: route.wire.first) !== targetNet &&
+                    zip(route.points, route.points.dropFirst()).contains { a, b in
+                        Self.routeSegment(a, b, contains: contact.point)
+                    }
+            }
+        }
+
+        let terminalMatches = sources.map(matches)
+        var pairs: [[PlacementContact]] = []
+        // Restoration by pairs is limited to two-pin components. BJTs
+        // use their physical pin numbers and can make one contact per drop.
+        if terminalMatches.count == 2, !(part.component is Transistor) {
+            for a in terminalMatches[0] where clear(a, checkingRoutes: false) {
+                for b in terminalMatches[1] where a.target != b.target && close(a.offset, b.offset)
+                    && clear(b, checkingRoutes: false) {
+                    if let aNet = net(for: a.target), aNet === net(for: b.target) { continue }
+                    if case .terminal(let aPin) = a.target, case .terminal(let bPin) = b.target,
+                       let pin = pinIdentities[aPin], pin == pinIdentities[bPin] { continue }
+                    pairs.append([a, b])
+                }
+            }
+        }
+
+        func branchMatches(for source: WorkbenchTerminal) -> [PlacementContact] {
+            guard let (pin, proposed) = sourcePoints(source) else { return [] }
+            var matches: [PlacementContact] = []
+            for (terminal, point) in locations where terminal.isJunction && !eligible.contains(terminal) {
+                guard let attached = incident[terminal], attached.count > 1,
+                      let targetNet = circuitNet(at: terminal), !existingNets.contains(ObjectIdentifier(targetNet)),
+                      let offset = alignedOffset(from: pin, to: point, near: proposed) else { continue }
+                matches.append(.init(source: source, target: .junction(terminal), point: point, offset: offset))
+            }
+            for (wire, points) in routes {
+                guard let targetNet = circuitNet(at: wire.first), !existingNets.contains(ObjectIdentifier(targetNet)) else { continue }
+                for split in Self.placementSplits(wire.id, points: points, near: proposed, tolerance: tolerance) {
+                    guard !locations.values.contains(where: { close($0, split.point) }),
+                          let offset = alignedOffset(from: pin, to: split.point, near: proposed) else { continue }
+                    matches.append(.init(source: source, target: .segment(split), point: split.point, offset: offset))
+                }
+            }
+            return matches
         }
 
         let contacts: [PlacementContact]
         if pairs.count == 1 {
             contacts = pairs[0]
-        } else if first.count + second.count == 1, let contact = first.first ?? second.first, clear(contact) {
-            contacts = [contact]
         } else {
-            return movement
+            // Keep legacy matches discrete. Adjacent points along one net are
+            // alternatives for the same gesture, so use its nearest branch point.
+            let legacy = terminalMatches.flatMap { $0 }
+            let branches = sources.flatMap(branchMatches)
+            let all = legacy + branches
+            guard pairs.isEmpty, let firstMatch = all.first else { return movement }
+            let targetNet = net(for: firstMatch.target)
+            guard all.allSatisfy({ net(for: $0.target) === targetNet }),
+                  all.allSatisfy({ $0.source == firstMatch.source }), legacy.count <= 1 else { return movement }
+            if let contact = legacy.first {
+                guard clear(contact) else { return movement }
+                contacts = [contact]
+            } else {
+                let distance: (PlacementContact) -> CGFloat = {
+                    hypot($0.offset.x - translation.width, $0.offset.y - translation.height)
+                }
+                let nearest = all.map(distance).min()!
+                let winners = all.filter { abs(distance($0) - nearest) < epsilon }
+                guard winners.count == 1, let winner = winners.first, clear(winner) else { return movement }
+                contacts = [winner]
+            }
         }
         let offset = WorkbenchWire.snap(contacts[0].offset)
         movement.snap = PlacementSnap(contacts: contacts, delta: CGPoint(x: gridOrigin.x + offset.x - origin.x,
                                                                           y: gridOrigin.y + offset.y - origin.y))
         return movement
+    }
+
+    private static func routeSegment(_ a: CGPoint, _ b: CGPoint, contains point: CGPoint) -> Bool {
+        (a.x == b.x && abs(point.x - a.x) < 0.001 && (min(a.y, b.y)...max(a.y, b.y)).contains(point.y))
+            || (a.y == b.y && abs(point.y - a.y) < 0.001 && (min(a.x, b.x)...max(a.x, b.x)).contains(point.x))
+    }
+
+    private static func placementSplits(_ id: Int, points: [CGPoint], near proposed: CGPoint,
+                                        tolerance: CGFloat) -> [WireSplit] {
+        let legs = Array(zip(points, points.dropFirst()))
+        let lengths = legs.map { hypot($0.1.x - $0.0.x, $0.1.y - $0.0.y) }
+        let total = lengths.reduce(0, +)
+        guard total > 0 else { return [] }
+        let grid = WorkbenchWire.gridSpacing
+        var travelled: CGFloat = 0
+        var splits: [WireSplit] = []
+        for (index, leg) in legs.enumerated() {
+            let (a, b) = leg
+            let start = travelled
+            travelled += lengths[index]
+            guard a != b else { continue }
+            let horizontal = a.y == b.y
+            let fixed = horizontal ? a.y : a.x
+            let moving = horizontal ? proposed.x : proposed.y
+            guard abs(fixed - (horizontal ? proposed.y : proposed.x)) <= tolerance else { continue }
+            let u = horizontal ? a.x : a.y, v = horizontal ? b.x : b.y
+            let lower = ceil(max(min(u, v), moving - tolerance) / grid) * grid
+            let upper = floor(min(max(u, v), moving + tolerance) / grid) * grid
+            guard lower <= upper else { continue }
+            for coordinate in stride(from: lower, through: upper, by: grid) {
+                let point = horizontal ? CGPoint(x: coordinate, y: fixed) : CGPoint(x: fixed, y: coordinate)
+                let fraction = (start + abs(coordinate - u)) / total
+                guard fraction > 0, fraction < 1,
+                      !splits.contains(where: { $0.fraction == fraction }) else { continue }
+                var before = Array(points.dropFirst().prefix(index))
+                var after = Array(points.dropFirst(index + 1).dropLast())
+                if before.last == point { before.removeLast() }
+                if after.first == point { after.removeFirst() }
+                splits.append(WireSplit(id: id, point: point, before: before, after: after, fraction: fraction))
+            }
+        }
+        return splits
     }
 
     func finishPlacement(of ids: Set<Int>, by translation: CGSize, zoom: CGFloat, snappingEnabled: Bool = true) {
@@ -897,8 +1035,10 @@ final class Workbench {
         guard recordEdit() else { return }
         applyMovement(movement)
 
-        let looseEnds = Dictionary(uniqueKeysWithValues: snap.contacts.filter { $0.target.isJunction }
-            .map { ($0.target, $0.source) })
+        let looseEnds = Dictionary(uniqueKeysWithValues: snap.contacts.compactMap { contact in
+            guard case .terminal(let terminal) = contact.target, terminal.isJunction else { return nil }
+            return (terminal, contact.source)
+        } as [(WorkbenchTerminal, WorkbenchTerminal)])
         if !looseEnds.isEmpty {
             wires = wires.map { wire in
                 let first = looseEnds[wire.first] ?? wire.first, second = looseEnds[wire.second] ?? wire.second
@@ -913,8 +1053,16 @@ final class Workbench {
             }
             for end in looseEnds.keys { junctions.removeValue(forKey: end.pinNumber) }
         }
-        for contact in snap.contacts where !contact.target.isJunction {
-            wires.append(WorkbenchWire(id: nextWireID, first: contact.source, second: contact.target,
+        for contact in snap.contacts {
+            let endpoint: WorkbenchTerminal
+            switch contact.target {
+            case .terminal(let terminal) where terminal.isJunction: continue
+            case .terminal(let terminal), .junction(let terminal): endpoint = terminal
+            case .segment(let split):
+                guard let index = wires.firstIndex(where: { $0.id == split.id }) else { continue }
+                endpoint = splitWire(at: index, split: split, route: .straight)
+            }
+            wires.append(WorkbenchWire(id: nextWireID, first: contact.source, second: endpoint,
                                        bends: [], sourceRoute: .pinAttachment, colour: newWireColour))
             nextWireID += 1
         }
@@ -1334,28 +1482,39 @@ final class Workbench {
     func joinWire(_ id: Int, at point: CGPoint, before: [CGPoint], after: [CGPoint], splitFraction: Double = 0.5) {
         guard let source = selectedTerminal, let index = wires.firstIndex(where: { $0.id == id }) else { return }
         let target = wires[index]
-        let splitRoute = target.sourceRoute == .pinAttachment ? nil : target.sourceRoute
         guard source != target.first, source != target.second else { return }
         guard recordEdit() else { return }
-        let junctionID = nextWireID
-        let endpoint = WorkbenchTerminal.junction(junctionID)
-        junctions[junctionID] = point
-        wires[index] = WorkbenchWire(id: target.id, first: target.first, second: endpoint, bends: before, netName: target.netName, sourceRoute: splitRoute, colour: target.colour)
-        wires.append(WorkbenchWire(id: nextWireID, first: endpoint, second: target.second, bends: after, netName: target.netName, sourceRoute: splitRoute, colour: target.colour))
-        wires.append(WorkbenchWire(id: nextWireID + 1, first: source, second: endpoint, bends: pendingBends, colour: newWireColour))
-        for (channel, probe) in scopeProbes {
-            guard case .wirePoint(let wireID, let fraction) = probe, wireID == id else { continue }
-            if fraction == splitFraction {
-                scopeProbes[channel] = .netPin(endpoint)
-            } else if fraction < splitFraction {
-                scopeProbes[channel] = .wirePoint(id: id, fraction: fraction / splitFraction)
-            } else {
-                scopeProbes[channel] = .wirePoint(id: nextWireID, fraction: (fraction - splitFraction) / (1 - splitFraction))
-            }
-        }
-        nextWireID += 2
+        let split = WireSplit(id: id, point: point, before: before, after: after, fraction: splitFraction)
+        let endpoint = splitWire(at: index, split: split,
+                                 route: target.sourceRoute == .pinAttachment ? nil : target.sourceRoute)
+        wires.append(WorkbenchWire(id: nextWireID, first: source, second: endpoint,
+                                   bends: pendingBends, colour: newWireColour))
+        nextWireID += 1
         cancelWire()
         rebuildNets()
+    }
+
+    private func splitWire(at index: Int, split: WireSplit, route: WorkbenchWire.SourceRoute?) -> WorkbenchTerminal {
+        let target = wires[index]
+        let endpoint = WorkbenchTerminal.junction(nextWireID)
+        junctions[endpoint.pinNumber] = split.point
+        wires[index] = WorkbenchWire(id: target.id, first: target.first, second: endpoint, bends: split.before,
+                                     netName: target.netName, sourceRoute: route, colour: target.colour)
+        wires.append(WorkbenchWire(id: nextWireID, first: endpoint, second: target.second, bends: split.after,
+                                   netName: target.netName, sourceRoute: route, colour: target.colour))
+        for (channel, probe) in scopeProbes {
+            guard case .wirePoint(let wireID, let fraction) = probe, wireID == target.id else { continue }
+            if abs(fraction - split.fraction) < 1e-9 {
+                scopeProbes[channel] = .netPin(endpoint)
+            } else if fraction < split.fraction {
+                scopeProbes[channel] = .wirePoint(id: target.id, fraction: fraction / split.fraction)
+            } else {
+                scopeProbes[channel] = .wirePoint(id: nextWireID,
+                                                 fraction: (fraction - split.fraction) / (1 - split.fraction))
+            }
+        }
+        nextWireID += 1
+        return endpoint
     }
 
     func addBend(at point: CGPoint) {

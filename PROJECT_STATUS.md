@@ -95,6 +95,25 @@ See [Phase 1 in the verification history](docs/history/PHASE_HISTORY.md#workbenc
 
 See [Phase 2 in the verification history](docs/history/PHASE_HISTORY.md#workbench-phase-2--general-single-pin-snapping).
 
+### Junction and wire segment snapping (3 December 2026)
+
+- A free terminal on a supported two-pin part can branch from an existing junction or a grid-aligned point on a visible wire. The green ring marks the proposed contact. Option suppresses the snap. A unique two-terminal replacement retains priority.
+- A segment snap creates one junction and preserves the original route, colour, first wire ID and oscilloscope probe locations. An existing junction is reused. A separating drag reveals the connecting lead. Independent nets at a crossing or overlap stay separate.
+- The native arm64 Debug build and 11 focused tests across 15 executions passed. On a disposable clock copy, R3 and D4 retained their Phase 1 replacement behavior. A capacitor branch split wire 17. All original nets survived Save/Open, and startup and 3,601 rising edges passed through both carry transitions.
+
+- The owner confirmed successful Phase 3 manual acceptance on 3 December 2026.
+
+See [Phase 3 in the verification history](docs/history/PHASE_HISTORY.md#workbench-phase-3--junction-and-wire-segment-snapping).
+
+### Transistor snapping (3 December 2026)
+
+- An unwired or partially wired 2N3904, BC547B or 2N3906 can snap one free physical pin per drop to a loose wire end, open pin, existing junction or grid-aligned wire segment. The existing zoom tolerance, green preview and Option override apply in both appearances. Existing wire attachments and the selected orientation are preserved.
+- The native arm64 Debug build and 14 focused tests across 20 executions passed. On a disposable clock copy, Q3 was replaced and its emitter snapped to the loose end of wire 564 after ordinary wiring restored the base and collector. Save/Open preserved the original net partition and all 367 original wire IDs. Startup and 3,601 rising edges passed through both carry transitions.
+
+- The owner authorised pushing Phases 3 and 4 on 3 December 2026. Phase 4 verification is automated, and manual acceptance is pending confirmation.
+
+See [Phase 4 in the verification history](docs/history/PHASE_HISTORY.md#workbench-phase-4--transistor-snapping).
+
 ### Workbench layout and navigation
 
 - The dotted canvas fills the workbench between two 40-point icon strips. The left strip offers Select (V), Wire (W), Add Part (A), Rotate, Zoom and Fit. Pin clicks start wires by default. Select mode cancels an unfinished wire and reserves canvas actions for selection. The right strip opens the Wire List and Oscilloscope, which are also available under View. The top bar keeps labelled Open, Save and Import buttons, and the bottom strip shows wiring hints, zoom, simulation status and power mode. The native menus retain the existing commands and shortcuts.

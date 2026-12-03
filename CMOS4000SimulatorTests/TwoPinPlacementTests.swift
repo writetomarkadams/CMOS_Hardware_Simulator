@@ -87,7 +87,7 @@ struct TwoPinPlacementTests {
         #expect(bench.junctions.count == 2)
     }
 
-    @Test func ambiguousLeavesAndConnectedJunctionAreRefused() {
+    @Test func ambiguousLeavesAndTwoContactsOnOneNetAreRefused() {
         let (bench, id) = fixture(Diode1N4148(), turns: 0, appearance: .physicalDIP)
         bench.add("Other diode", component: Diode1N4148())
         let other = bench.parts.last!.id
@@ -100,10 +100,7 @@ struct TwoPinPlacementTests {
         let (branchBench, branchID) = fixture(Resistor(), turns: 1, appearance: .schematic)
         let junction = branchBench.wires[0].second
         wire(branchBench, pin(2), junction)
-        let branchPosition = branchBench.junctions[junction.pinNumber]
-        let preview = branchBench.placementMovement(of: [branchID], by: drop, zoom: 1)
-        #expect(preview.snap?.targets.count == 1)
-        #expect(preview.snap?.targets.first != branchPosition)
+        #expect(branchBench.placementMovement(of: [branchID], by: drop, zoom: 1).snap == nil)
     }
 
     @Test func occupiedPinsAndSameNetLeavesAreRefused() {
