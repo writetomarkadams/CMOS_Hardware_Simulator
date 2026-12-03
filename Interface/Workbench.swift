@@ -2106,8 +2106,14 @@ final class Workbench {
         return true
     }
 
+    func serviceIdleScope() {
+        guard !hasRunningClocks, scope.running, !scopeReaders.isEmpty,
+              prepareSimulationEdit() else { return }
+        refreshScope()
+    }
+
     func refreshScope() {
-        captureScope(at: hasRunningClocks ? servicedTime : max(servicedTime, clockTime), stable: isStable)
+        captureScope(at: servicedTime, stable: isStable)
     }
 
     private func refreshScopeReaders() {

@@ -7,6 +7,9 @@ struct OscilloscopeView: View {
     let bench: Workbench
     @Binding var voltageRange: Double
     @Binding var cursors: ScopeTimeCursors
+    @Binding var navigation: ScopeNavigation
+    @State private var dragX: CGFloat = 0
+    @GestureState private var dragging = false
     let placementLabel: String
     let changePlacement: () -> Void
 
@@ -30,8 +33,9 @@ struct OscilloscopeView: View {
                     bench.refreshScope()
                 }
                 .help("Clear the waveforms and re-arm the pulse indicators")
-                Text(scope.running ? "Running" : "Frozen")
-                    .font(.caption)
+                Text(scope.triggerStatus.rawValue)
+                    .font(.caption.weight(.medium))
+                    .accessibilityLabel("Trigger status: " + scope.triggerStatus.rawValue)
             }
             HStack {
                 ForEach(0..<Oscilloscope.channelCount, id: \.self) { channel in
@@ -49,7 +53,7 @@ struct OscilloscopeView: View {
                 }
             }
             HStack {
-                Picker("Time window", selection: Binding(get: { scope.span }, set: scope.setSpan)) {
+                Picker("Acquisition window", selection: Binding(get: { scope.span }, set: scope.setSpan)) {
                     ForEach(spans, id: \.self) { span in
                         Text(span < 1 ? "\(Int(span * 1000)) ms" : "\(Int(span)) s").tag(span)
                     }
@@ -59,77 +63,217 @@ struct OscilloscopeView: View {
                     ForEach([2.0, 5.0, 10.0], id: \.self) { Text("0–\(Int($0)) V").tag($0) }
                 }
                 .fixedSize()
-                Text("Digital lanes show LOW, HIGH, X or Z. Analog lanes show voltage.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
+            triggerControls
             TimelineView(.animation(minimumInterval: 1.0 / 30,
                                     paused: !scope.running || bench.scopeProbes.isEmpty)) { _ in
-                let window = scope.window
-                let capturedThrough = scope.time
-                let traces = (0..<Oscilloscope.channelCount).map { scope.samples(channel: $0, in: window) }
-                GeometryReader { geometry in
-                    let axis = ScopeTimeAxis(window: window, width: geometry.size.width)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Canvas { context, size in
-                            draw(in: context, size: size, axis: axis,
-                                 capturedThrough: capturedThrough, traces: traces)
-                        }
-                        .id(scope.revision)
-                        .accessibilityLabel("Four-channel waveform plot")
-                        .overlay {
-                            if cursors.isVisible {
-                                GeometryReader { plot in
-                                    cursor("A", position: $cursors.a, axis: axis, height: plot.size.height,
-                                           handleY: 14, dashed: false)
-                                    cursor("B", position: $cursors.b, axis: axis, height: plot.size.height,
-                                           handleY: plot.size.height - 14, dashed: true)
-                                }
-                                .coordinateSpace(name: "scopePlot")
-                            }
-                        }
-                        .background(Color(white: 0.08))
-                        .clipShape(.rect(cornerRadius: 6))
-
-                        if cursors.isVisible {
-                            cursorReadout(cursors.measurement(on: axis))
-                        }
-                    }
-                }
-                .frame(minHeight: 120, maxHeight: .infinity)
+                let capture = scope.window
+                let trigger = scope.displayedTrigger
+                let traces = (0..<Oscilloscope.channelCount).map { scope.displayedSamples(channel: $0) }
+                waveform(capture: capture, triggerTime: trigger?.time,
+                         capturedThrough: scope.displayedThrough, traces: traces)
             }
         }
         .padding(12)
+        .onChange(of: scope.displayedTrigger) { _, _ in navigation.fit() }
+        .onChange(of: dragging) { _, active in
+            if !active { dragX = 0 }
+        }
     }
 
-    private func cursor(_ name: String, position: Binding<Double>, axis: ScopeTimeAxis,
-                        height: CGFloat, handleY: CGFloat, dashed: Bool) -> some View {
-        let x = axis.x(at: position.wrappedValue)
+    private func waveform(capture: ClosedRange<Double>, triggerTime: Double?,
+                          capturedThrough: Double, traces: [[ScopeSample]]) -> some View {
+        let window = navigation.visible(in: capture)
+        return VStack(alignment: .leading, spacing: 4) {
+            navigationControls(capture: capture, triggerTime: triggerTime)
+            GeometryReader { geometry in
+                let axis = ScopeTimeAxis(window: window, width: geometry.size.width)
+                VStack(alignment: .leading, spacing: 4) {
+                    Canvas { context, size in
+                        draw(in: context, size: size, axis: axis, capturedThrough: capturedThrough,
+                             triggerTime: triggerTime, holdAnalogue: triggerTime == nil && window == capture,
+                             traces: traces)
+                    }
+                    .id(scope.revision)
+                    .contentShape(Rectangle())
+                    .gesture(panGesture(plotWidth: axis.plotWidth))
+                    .background {
+                        ScopePlotInput(zoom: { factor, x in
+                            let display = currentAxis(width: geometry.size.width)
+                            navigate { $0.zoom(by: factor, at: display.fraction(at: x), in: $1) }
+                        }, pan: { delta in
+                            navigate { $0.pan(by: -Double(delta / axis.plotWidth), in: $1) }
+                        })
+                        .accessibilityHidden(true)
+                    }
+                    .accessibilityLabel("Four-channel waveform plot")
+                    .help("Scroll to zoom at the pointer. Pinch to zoom. Drag or scroll horizontally to pan.")
+                    .overlay {
+                        if cursors.isVisible {
+                            GeometryReader { plot in
+                                cursor(.a, axis: axis, height: plot.size.height, handleY: 14)
+                                cursor(.b, axis: axis, height: plot.size.height, handleY: plot.size.height - 14)
+                            }
+                            .coordinateSpace(name: "scopePlot")
+                        }
+                    }
+                    .background(Color(white: 0.08))
+                    .clipShape(.rect(cornerRadius: 6))
+
+                    if cursors.isVisible {
+                        cursorReadout(cursors.measurement(on: axis))
+                    }
+                }
+            }
+            .frame(minHeight: 120, maxHeight: .infinity)
+        }
+    }
+
+    private func navigationControls(capture: ClosedRange<Double>, triggerTime: Double?) -> some View {
+        let axis = ScopeTimeAxis(window: navigation.visible(in: capture), width: 100)
+        let measurement = cursors.measurement(on: axis)
+        return HStack(spacing: 8) {
+            Button { navigate { $0.zoom(by: 2, at: 0.5, in: $1) } } label: {
+                Image(systemName: "plus.magnifyingglass")
+            }
+            .accessibilityLabel("Zoom In")
+            .help("Zoom In")
+            Button { navigate { $0.zoom(by: 0.5, at: 0.5, in: $1) } } label: {
+                Image(systemName: "minus.magnifyingglass")
+            }
+            .accessibilityLabel("Zoom Out")
+            .help("Zoom Out")
+            Button("Fit Capture") { navigate { navigation, _ in navigation.fit() } }
+            Button("Go to Trigger") {
+                guard let triggerTime else { return }
+                navigate { $0.revealTrigger(triggerTime, in: $1) }
+            }
+            .disabled(triggerTime == nil)
+            Button("Zoom Between Cursors") {
+                navigate { $0.zoomBetween(measurement.a, measurement.b, in: $1) }
+            }
+            .disabled(!cursors.isVisible || measurement.interval == 0 ||
+                      !capture.contains(measurement.a) || !capture.contains(measurement.b))
+            Spacer(minLength: 0)
+            Text(ScopeTimeCursors.formatTime(axis.timePerDivision) + "/div")
+                .font(.caption.monospacedDigit())
+        }
+    }
+
+    private func navigate(_ update: (inout ScopeNavigation, ClosedRange<Double>) -> Void) {
+        let capture = scope.window
+        let previous = navigation.visible(in: capture)
+        var next = navigation
+        update(&next, capture)
+        if next.visible(in: capture) != previous {
+            cursors.anchor(on: ScopeTimeAxis(window: previous, width: 100))
+        }
+        navigation = next
+    }
+
+    private func currentAxis(width: CGFloat) -> ScopeTimeAxis {
+        ScopeTimeAxis(window: navigation.visible(in: scope.window), width: width)
+    }
+
+    private func panGesture(plotWidth: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 3)
+            .updating($dragging) { _, active, _ in active = true }
+            .onChanged { drag in
+                let delta = drag.translation.width - dragX
+                dragX = drag.translation.width
+                navigate { $0.pan(by: -Double(delta / plotWidth), in: $1) }
+            }
+            .onEnded { _ in dragX = 0 }
+    }
+
+    private var triggerControls: some View {
+        HStack(spacing: 8) {
+            Picker("Source", selection: Binding(get: { scope.triggerChannel }, set: scope.setTriggerChannel)) {
+                ForEach(0..<Oscilloscope.channelCount, id: \.self) { Text("CH \($0 + 1)").tag($0) }
+            }
+            .fixedSize()
+            .accessibilityLabel("Trigger source")
+            Picker("Edge", selection: Binding(get: { scope.triggerEdge }, set: scope.setTriggerEdge)) {
+                ForEach(Oscilloscope.TriggerEdge.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .fixedSize()
+            TextField("Trigger voltage", value: Binding(get: { scope.triggerVoltage }, set: scope.setTriggerVoltage),
+                      format: .number)
+                .frame(width: 52)
+                .help("Voltage threshold for an analogue trigger")
+            Text("V").font(.caption)
+            Picker("Mode", selection: Binding(get: { scope.acquisitionMode }, set: scope.setAcquisitionMode)) {
+                ForEach(Oscilloscope.AcquisitionMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .fixedSize()
+            .accessibilityLabel("Acquisition mode")
+            Button("Rearm") {
+                scope.rearm()
+                bench.refreshScope()
+            }
+            if let capture = scope.displayedCapture {
+                captureNote(capture)
+            } else if scope.triggerStatus == .armed, bench.scopeProbes[scope.triggerChannel] == nil {
+                Text("Trigger source unconnected").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private func captureNote(_ capture: Oscilloscope.TriggeredCapture) -> some View {
+        if capture.capacityLimitedChannels.isEmpty, capture.missingPreTriggerChannels.isEmpty {
+            Text("Capture held").font(.caption).foregroundStyle(.secondary)
+        }
+        if !capture.capacityLimitedChannels.isEmpty {
+            Text("Buffer limit").font(.caption).foregroundStyle(.orange)
+                .help("Samples were overwritten in " + channelNames(capture.capacityLimitedChannels))
+        }
+        if !capture.missingPreTriggerChannels.isEmpty {
+            Text("Partial pre-trigger").font(.caption).foregroundStyle(.orange)
+                .help("The full pre-trigger interval is unavailable in " + channelNames(capture.missingPreTriggerChannels))
+        }
+    }
+
+    private func channelNames(_ channels: Set<Int>) -> String {
+        channels.sorted().map { "CH \($0 + 1)" }.joined(separator: ", ")
+    }
+
+    private func cursor(_ cursor: ScopeTimeCursors.Cursor, axis: ScopeTimeAxis,
+                        height: CGFloat, handleY: CGFloat) -> some View {
+        let name = cursor == .a ? "A" : "B"
+        let time = cursors.timestamp(of: cursor, on: axis)
+        let onScreen = axis.window.contains(time)
+        let visibleTime = min(axis.window.upperBound, max(axis.window.lowerBound, time))
+        let fraction = axis.fraction(at: axis.x(for: visibleTime))
+        let x = axis.x(at: fraction)
+        let dashed = cursor == .b
         let color: Color = dashed ? .orange : .white
         return ZStack {
-            Path { path in
-                path.move(to: CGPoint(x: x, y: 0))
-                path.addLine(to: CGPoint(x: x, y: height))
+            if onScreen {
+                Path { path in
+                    path.addLines([CGPoint(x: x, y: 0), CGPoint(x: x, y: height)])
+                }
+                .stroke(color, style: StrokeStyle(lineWidth: 1.5, dash: dashed ? [5, 3] : []))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
-            .stroke(color, style: StrokeStyle(lineWidth: 1.5, dash: dashed ? [5, 3] : []))
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
 
-            Text(name)
+            Text(onScreen ? name : (fraction == 0 ? "‹" + name : name + "›"))
                 .font(.caption.bold())
                 .foregroundStyle(.black)
                 .frame(width: 30, height: 24)
                 .background(color, in: .rect(cornerRadius: 4))
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("scopePlot"))
                     .onChanged { drag in
-                        position.wrappedValue = axis.fraction(at: drag.location.x)
+                        cursors.move(cursor, to: axis.time(at: axis.fraction(at: drag.location.x)), on: axis)
                     })
                 .accessibilityLabel("Time cursor " + name)
-                .accessibilityValue(ScopeTimeCursors.formatTime(axis.time(at: position.wrappedValue)))
+                .accessibilityValue(ScopeTimeCursors.formatTime(time))
                 .accessibilityAdjustableAction { direction in
                     switch direction {
-                    case .increment: position.wrappedValue = min(1, position.wrappedValue + 0.01)
-                    case .decrement: position.wrappedValue = max(0, position.wrappedValue - 0.01)
+                    case .increment: cursors.move(cursor, to: axis.time(at: min(1, fraction + 0.01)), on: axis)
+                    case .decrement: cursors.move(cursor, to: axis.time(at: max(0, fraction - 0.01)), on: axis)
                     @unknown default: break
                     }
                 }
@@ -194,14 +338,15 @@ struct OscilloscopeView: View {
     }
 
     private func draw(in context: GraphicsContext, size: CGSize, axis: ScopeTimeAxis,
-                      capturedThrough: Double, traces: [[ScopeSample]]) {
+                      capturedThrough: Double, triggerTime: Double?, holdAnalogue: Bool,
+                      traces: [[ScopeSample]]) {
         let window = axis.window
         let left = ScopeTimeAxis.left
         let width = axis.plotWidth
         let laneHeight = size.height / CGFloat(Oscilloscope.channelCount)
         var grid = Path()
-        for division in 0...10 {
-            let x = axis.x(at: Double(division) / 10)
+        for division in 0...ScopeTimeAxis.divisions {
+            let x = axis.x(at: Double(division) / Double(ScopeTimeAxis.divisions))
             grid.move(to: CGPoint(x: x, y: 0))
             grid.addLine(to: CGPoint(x: x, y: size.height))
         }
@@ -211,6 +356,14 @@ struct OscilloscopeView: View {
             grid.addLine(to: CGPoint(x: size.width, y: y))
         }
         context.stroke(grid, with: .color(.white.opacity(0.19)), lineWidth: 0.5)
+
+        if let triggerTime, let x = axis.visibleX(for: triggerTime) {
+            var marker = Path()
+            marker.addLines([CGPoint(x: x, y: 0), CGPoint(x: x, y: size.height)])
+            context.stroke(marker, with: .color(.red.opacity(0.85)), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+            context.draw(Text("T").font(.caption.bold()).foregroundStyle(.red),
+                         at: CGPoint(x: x + 4, y: 2), anchor: .topLeading)
+        }
 
         for channel in 0..<Oscilloscope.channelCount {
             let samples = traces[channel]
@@ -249,35 +402,23 @@ struct OscilloscopeView: View {
             var lastDigitalEdgeColumn: Int?
             for (index, sample) in samples.enumerated() {
                 let next = index + 1 < samples.count ? samples[index + 1] : nil
-                let end = next?.time ?? min(capturedThrough, window.upperBound)
-                guard end >= window.lowerBound, sample.time <= window.upperBound else { continue }
-                let visibleStart = max(sample.time, window.lowerBound)
-                let visibleEnd = min(end, window.upperBound)
-                if case .voltage(let first) = sample.value, let next, case .voltage(let second) = next.value {
-                    func voltage(at time: Double) -> ScopeValue {
-                        guard end > sample.time else { return .voltage(first) }
-                        let fraction = (time - sample.time) / (end - sample.time)
-                        return .voltage(first + (second - first) * fraction)
-                    }
-                    known.move(to: point(visibleStart, voltage(at: visibleStart)))
-                    known.addLine(to: point(visibleEnd, end == sample.time ? next.value : voltage(at: visibleEnd)))
-                } else {
-                    let startPoint = point(visibleStart, sample.value)
-                    let endPoint = point(visibleEnd, sample.value)
-                    switch sample.value {
-                    case .logic(.undefined), .logic(.highImpedance):
-                        other.move(to: startPoint)
-                        other.addLine(to: endPoint)
-                    default:
-                        known.move(to: startPoint)
-                        known.addLine(to: endPoint)
-                        if end <= window.upperBound, let next, case .logic(let state) = next.value, state == .high || state == .low,
-                           case .logic = sample.value {
-                            let column = Int(endPoint.x.rounded())
-                            if column != lastDigitalEdgeColumn {
-                                known.addLine(to: point(end, next.value))
-                                lastDigitalEdgeColumn = column
-                            }
+                guard let segment = ScopeTraceSegment.clip(sample, next: next, through: capturedThrough,
+                                                          window: window, holdAnalogue: holdAnalogue)
+                else { continue }
+                let start = point(segment.start.time, segment.start.value)
+                let end = point(segment.end.time, segment.end.value)
+                switch sample.value {
+                case .logic(.undefined), .logic(.highImpedance):
+                    other.move(to: start)
+                    other.addLine(to: end)
+                default:
+                    known.move(to: start)
+                    known.addLine(to: end)
+                    if let edge = segment.digitalEdge {
+                        let column = Int(end.x.rounded())
+                        if column != lastDigitalEdgeColumn {
+                            known.addLine(to: point(segment.end.time, edge))
+                            lastDigitalEdgeColumn = column
                         }
                     }
                 }
@@ -294,6 +435,7 @@ struct OscilloscopeView: View {
 final class WorkbenchScopeWindow {
     var voltageRange = 5.0
     var cursors = ScopeTimeCursors()
+    var navigation = ScopeNavigation()
     private var window: NSWindow?
 
     func show(bench: Workbench, dock: @escaping () -> Void) {
@@ -302,18 +444,20 @@ final class WorkbenchScopeWindow {
             return
         }
 
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 840, height: 370),
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 880, height: 430),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         window.title = "Oscilloscope"
         window.isReleasedWhenClosed = false
-        window.contentMinSize = NSSize(width: 640, height: 220)
+        window.contentMinSize = NSSize(width: 640, height: 295)
         window.contentView = NSHostingView(rootView: OscilloscopeView(
             bench: bench,
             voltageRange: Binding(get: { [weak self] in self?.voltageRange ?? 5 },
                                   set: { [weak self] in self?.voltageRange = $0 }),
             cursors: Binding(get: { [weak self] in self?.cursors ?? ScopeTimeCursors() },
                              set: { [weak self] in self?.cursors = $0 }),
+            navigation: Binding(get: { [weak self] in self?.navigation ?? ScopeNavigation() },
+                                 set: { [weak self] in self?.navigation = $0 }),
             placementLabel: "Dock in Workbench",
             changePlacement: dock
         ))

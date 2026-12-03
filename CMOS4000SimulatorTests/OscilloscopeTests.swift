@@ -20,9 +20,10 @@ struct OscilloscopeTests {
     @Test func rollingWindowContinuesThroughEdgesUntilManuallyFrozen() {
         let scope = Oscilloscope()
         scope.setSpan(4)
+        scope.setTriggerChannel(3) // CH4 is unprobed, so Auto keeps rolling.
         for tick in 0...20 {
-            scope.capture(at: Double(tick)) { _ in
-                .logic(tick.isMultiple(of: 2) ? .low : .high)
+            scope.capture(at: Double(tick)) { channel in
+                channel == 3 ? nil : .logic(tick.isMultiple(of: 2) ? .low : .high)
             }
         }
         #expect(scope.running)

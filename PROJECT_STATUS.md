@@ -17,6 +17,23 @@ The application opens directly into the Circuit Workbench. Users can place compo
 
 The macOS app includes an AppIcon asset in Debug and Release. The built app keeps the bundle name CMOS4000Simulator.
 
+### Phase S.2 — Oscilloscope waveform zoom and navigation
+
+- The owner confirmed manual acceptance of Phase S.2 and reaffirmed acceptance of the rotary encoder slider interaction on 4 December 2026.
+- The scope has a shared four-channel display viewport. Zoom In, Zoom Out, Fit Capture, Go to Trigger, and Zoom Between Cursors operate on the displayed time range. The scope reports effective time per division separately from the acquisition window.
+- Scroll vertically or pinch to zoom around the pointer. Drag the plot, scroll horizontally, or use Shift-scroll to pan within the capture. Cursor positions stay at their absolute simulation timestamps during navigation. Zoom Between Cursors requires two distinct timestamps inside the available window.
+- Docking retains navigation and cursors. Digital edges stay at their recorded timestamps, and analogue lines are clipped between the original samples. A new trigger fits its own capture. The simulator continues to run while a held capture is examined.
+- The native ARM64 Debug build and all 34 focused tests across five suites passed. Both validated clock archives retained their SHA-256 hashes. See [Phase S.2](docs/history/PHASE_HISTORY.md#phase-s2--oscilloscope-waveform-zoom-and-navigation).
+
+### Phase S.1 — Oscilloscope triggered acquisition
+
+- The owner confirmed manual acceptance of Phase S.1 on 4 December 2026.
+
+- The four-channel scope supports CH1–CH4 trigger selection, rising and falling edges, an adjustable analogue threshold, Auto/Normal/Single modes, Rearm, and a trigger marker. The capture assigns 25% of its window to pre-trigger history and 75% to post-trigger acquisition.
+- Triggers use settled acquisition samples and simulation timestamps. Digital triggers require adjacent definite levels. Analogue trigger time is interpolated between adjacent voltage samples. Single stops acquisition after the post-trigger window while the circuit keeps running.
+- The scope retains the latest completed capture independently of its bounded live buffers. Normal keeps that capture visible while armed, and Auto returns to live scrolling after one window without a new trigger. Capture warnings identify incomplete pre-trigger history and buffer wrapping. Docking shares the same capture, and probe placement remains archive-compatible.
+- The native ARM64 Debug build and all 29 focused tests across four suites passed, including a Single capture of one complete encoder detent, continued rotation, and a native dock/undock handoff. Both validated clock archives retained their SHA-256 hashes. See [Phase S.1](docs/history/PHASE_HISTORY.md#phase-s1--oscilloscope-triggered-acquisition).
+
 ### Phases RC.3 and RC.4 — Manual RC acceptance and rotary encoder
 
 - The owner manually accepted the RC.3 switch, RC and CD40106 fixture. The separately observed GUI issues remain deferred. On 4 December 2026 the owner also confirmed RC.4 manual acceptance, including the native slider interaction.
@@ -207,9 +224,9 @@ See [Phase 4 in the verification history](docs/history/PHASE_HISTORY.md#workbenc
 - Probes sample settled net values without adding connectivity. The marker follows its pin, junction or relative position along a wire route through pan, zoom and layout edits. A wire split preserves the attachment on the appropriate branch. If its wire is removed, the marker follows an endpoint on a single identifiable surviving net. It disconnects if the net disappears or splits ambiguously. Where separate wires overlap, choose a clear stretch.
 - The workbench owns acquisition even while the scope window is closed. Reopening or docking preserves the capture and display settings during the session. Probe placements support Undo/Redo and persist in circuit archives. Older archives retain their existing probes, and archives without probes open with empty channels.
 - The time window ranges from 1 ms to 60 s. Digital lanes use logic levels and distinguish X and Z. Probes on a supported NE555 capacitor timing node show sampled voltage with a selectable 0–2 V, 0–5 V or 0–10 V range.
-- Freeze pauses acquisition while the circuit keeps running. Run starts a fresh acquisition. Clear discards the displayed history. The time window scrolls continuously during acquisition.
+- Freeze holds the current waveform while the circuit keeps running. Run starts a fresh acquisition, Clear discards the displayed history, and Rearm keeps the last completed capture until a new shot completes. The time window scrolls during Auto fallback and anchors to the trigger during a shot.
 - Turn on **Cursors** and drag handles **A** and **B** across the shared time axis. Read each simulation timestamp, the absolute separation **Δt**, and **1/Δt**. Coincident cursors show an undefined reciprocal. The reciprocal equals waveform frequency when the handles span exactly one full period.
-- The cursors stay at their positions within the visible window as it scrolls or resizes. Freeze holds the timestamps while you line up the handles with a trace. Changing the time window rescales the measured interval. Cursor settings follow the scope when docked or undocked during the session. Placement is manual.
+- The default cursors track their fractions of the visible window until moved or used with waveform navigation. Thereafter they retain their absolute timestamps through zoom, pan, and Fit Capture. Off-screen cursor handles indicate which side contains the timestamp. Cursor and navigation settings follow the scope when docked or undocked during the session.
 - The full macOS Xcode suite passed with three new cursor tests covering timestamp mapping across widths, drag limits, all four channels, time-window changes, Freeze/Run, and coincident cursors. Native checks covered both handles, crossing and aligning them, docking, and changing the frozen time window.
 - Acquisition records settled scheduled clock edges and NE555 integration points in separate 8,192-entry channel buffers. The plot redraws at up to 30 FPS and groups overlapping digital edges by screen column. Dense activity appears as a band, and sustained high event rates shorten the time retained in each buffer. The scope sees simulation events and settled states, with no visibility into physical glitches or propagation delays between them.
 - Analogue traces can show the recognised ideal NE555 timing node and DC operating-point voltages in supported discrete networks. The display connects integration samples with straight lines. Fast changes between samples, including ideal monostable discharge, may appear rounded or be undersampled.

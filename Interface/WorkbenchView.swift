@@ -127,8 +127,9 @@ struct WorkbenchView: View {
             if scopeDocked {
                 Divider()
                 OscilloscopeView(bench: bench, voltageRange: $scopeWindow.voltageRange,
-                                 cursors: $scopeWindow.cursors, placementLabel: "Undock", changePlacement: showScope)
-                    .frame(height: 240)
+                                 cursors: $scopeWindow.cursors, navigation: $scopeWindow.navigation,
+                                 placementLabel: "Undock", changePlacement: showScope)
+                    .frame(height: 310)
             }
 
             Divider()
@@ -139,7 +140,7 @@ struct WorkbenchView: View {
         .task(id: !bench.hasRunningClocks && bench.scope.running && !bench.scopeProbes.isEmpty) {
             guard !bench.hasRunningClocks, bench.scope.running, !bench.scopeProbes.isEmpty else { return }
             while !Task.isCancelled {
-                bench.refreshScope()
+                bench.serviceIdleScope()
                 do { try await Task.sleep(for: .milliseconds(33)) }
                 catch { return }
             }

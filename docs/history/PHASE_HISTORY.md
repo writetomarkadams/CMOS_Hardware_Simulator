@@ -4007,3 +4007,86 @@ On 4 December 2026 the owner confirmed manual acceptance of the RC.4
 encoder, including slider interaction in the Workbench. The six-digit
 circuit retained its validated source for regression. Encoder
 integration remains a separate task.
+
+
+## Phase S.1 — Oscilloscope triggered acquisition
+
+The Workbench scope offers CH1–CH4 source selection, rising and falling
+edges, an adjustable analogue threshold (2.5 V by default), and
+Auto, Normal and Single acquisition. Auto starts on CH1 rising and
+continues the existing live scroll until a trigger. Each triggered
+window starts 25% of the span before the trigger and ends 75% after
+it. The plot marks the trigger with T. The acquisition status is
+Armed, Triggered during post-trigger collection, or Stopped.
+
+Trigger detection reads consecutive acquisition samples at simulation
+timestamps. Digital transitions require definite LOW→HIGH or HIGH→LOW.
+X, Z, a missing reading or a change of signal type breaks continuity.
+Analogue crossing time is estimated by linear interpolation between the
+recorded voltages. The plot uses existing acquisition points, so
+changes between samples remain limited by the sample spacing. The
+idle acquisition path uses the same simulation frontier as scheduled
+work. View refresh and placement have no trigger clock.
+
+The existing 8,192-entry ring per channel remains the live acquisition
+buffer, with one separately held completed capture of up to the same
+size per channel. Nearby recorded samples can provide boundary context.
+Missing pre-trigger coverage and samples lost to buffer wrap are
+reported per channel. Normal rearms after a shot and displays the
+completed capture until the next shot. Auto also rearms and returns
+to the rolling view after one capture span beyond the last completed
+window without a new trigger. Single freezes the completed capture
+without pausing the circuit. Rearm starts a fresh trigger history while
+retaining the completed capture. Run and Clear start fresh history.
+Changing a probe clears its held capture to keep probe labels consistent.
+
+The native ARM64 Debug build passed. The four focused suites passed
+29 tests covering digital and analogue triggers, 25/75 timestamps,
+independent four-channel capture, X/Z rejection, repeat and rearm,
+capacity and pre-trigger loss, idle sample timing, one complete
+encoder detent in Single mode, continued rotation, and shared capture
+state through the native dock/undock handoff. Existing cursor,
+probe-archive and free-run checks passed. Both validated reference
+clock archives retained their recorded SHA-256 hashes.
+
+Trigger settings and waveforms are session state. Existing archives
+continue to persist probe attachments. The owner confirmed Phase S.1
+manual acceptance on 4 December 2026, before Phase S.2 began.
+
+
+## Phase S.2 — Oscilloscope waveform zoom and navigation
+
+A shared four-channel viewport is independent of the acquisition time
+window. Zoom In and Zoom Out work at the centre, and the mouse wheel
+and trackpad pinch zoom at the pointer. Drag the plot, scroll
+horizontally, or Shift-scroll to pan. Pan clamps at either edge of the
+retained capture, including when the live Auto window advances.
+Fit Capture restores the full window. Go to Trigger brings the recorded
+marker back into view at the current zoom where the bounds permit.
+The display reports the effective time per division.
+
+Zoom Between Cursors takes the smaller and larger of the existing
+absolute A and B timestamps. It is unavailable when the timestamps
+coincide or fall outside the capture. Navigation anchors the cursors
+in simulation time. Off-screen handles retain their original
+measurements and remain draggable from the edge. The Workbench
+shares navigation with the undocked native window. A new trigger
+starts with a fitted viewport.
+
+Zoom and pan read the existing capture and change only display
+coordinates. Digital steps stay at the acquired edge times. Analogue
+rendering clips the existing straight lines between measured points,
+with no additional sample detail or extrapolation in a zoomed view.
+Captured data, the trigger timestamp and acquisition settings are
+preserved while examining a held shot. The circuit remains independent
+of display navigation.
+
+The native ARM64 Debug build passed. All 34 focused tests across five
+suites passed, including zoom in/out and Fit, panning and trigger
+position, absolute and coincident cursor timestamps, rendered digital
+and analogue segments, a completed Single capture while the circuit
+continued, and the native dock/undock state handoff. Both validated
+clock archives retained their recorded SHA-256 hashes.
+
+On 4 December 2026 the owner confirmed manual acceptance of Phase S.2
+and reaffirmed acceptance of the rotary encoder slider interaction.
