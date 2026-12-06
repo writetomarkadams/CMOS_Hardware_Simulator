@@ -57,6 +57,94 @@ struct WirePlacementTests {
         return Workbench.wireTarget(near: point, radius: 6, routes: routes, junctions: bench.junctions)
     }
 
+    @Test(arguments: [ComponentAppearance.schematic, .physicalDIP])
+    func looseEndSurvivesHistoryAndArchiveAndCanBeReused(appearance: ComponentAppearance) throws {
+        let bench = Workbench(timeSource: { 0 })
+        bench.setComponentAppearance(appearance)
+        bench.newWireColour = .orange
+        let source = try input(at: point(180, 300), in: bench)
+        let other = try input(at: point(380, 200), in: bench)
+        let crossing = try input(at: point(380, 450), in: bench)
+        wire(other, crossing, in: bench)
+        let startArchive = try WorkbenchArchive(bench: bench).encoded()
+        let endpoint = point(480, 350)
+
+        bench.select(source)
+        bench.finishWire(atLooseEnd: point(181, 299))
+        #expect(try WorkbenchArchive(bench: bench).encoded() == startArchive)
+        #expect(bench.wireStart == .terminal(source))
+        bench.addBend(at: point(460, 300))
+        bench.cancelWire()
+        #expect(try WorkbenchArchive(bench: bench).encoded() == startArchive)
+
+        bench.select(source)
+        bench.addBend(at: point(460, 300))
+        bench.addBend(at: endpoint)
+        bench.finishWire(atLooseEnd: point(481, 349))
+        bench.finishWire(atLooseEnd: endpoint)
+        let stub = try #require(bench.wires.last)
+        let loose = stub.second
+        #expect(bench.wires.count == 2)
+        #expect(stub.first == source && loose.isJunction && stub.colour == .orange)
+        #expect(stub.bends == [point(460, 300)])
+        #expect(bench.junctions[loose.pinNumber] == endpoint)
+        #expect(bench.wireStart == nil && bench.pendingBends.isEmpty)
+        let net = try #require(bench.circuitNet(at: source))
+        #expect(bench.circuitNet(at: loose) === net)
+        #expect(bench.circuitNet(at: other) !== net)
+        #expect(try wireTarget(at: point(380, 300), in: bench) == nil)
+        let completed = try WorkbenchArchive(bench: bench).encoded()
+
+        bench.undo()
+        #expect(try WorkbenchArchive(bench: bench).encoded() == startArchive)
+        bench.redo()
+        #expect(try WorkbenchArchive(bench: bench).encoded() == completed)
+
+        let reopened = Workbench(timeSource: { 0 })
+        try reopened.open(JSONDecoder().decode(WorkbenchArchive.self, from: completed))
+        let target = try #require(try wireTarget(at: endpoint, in: reopened))
+        #expect(target == .terminal(loose))
+        #expect(reopened.placeNetLabel("STUB", at: target))
+        let receiver = pin(add(Resistor(), in: reopened, at: point(750, 710)))
+
+        reopened.selectWireTarget(target)
+        reopened.select(receiver)
+        #expect(reopened.circuitNet(at: receiver) === reopened.circuitNet(at: source))
+        reopened.undo()
+
+        let translation = try drag(receiver, to: endpoint, in: reopened)
+        reopened.finishPlacement(of: [receiver.partID], by: translation, zoom: 2)
+        #expect(reopened.junctions[loose.pinNumber] == nil)
+        #expect(reopened.netLabels.first?.terminal == receiver)
+        #expect(reopened.circuitNet(at: receiver) === reopened.circuitNet(at: source))
+        let snapped = try WorkbenchArchive(bench: reopened).encoded()
+        try reopened.open(JSONDecoder().decode(WorkbenchArchive.self, from: snapped))
+    }
+
+    @Test func looseEndFromSegmentSplitsOnlyWhenCompleted() throws {
+        let bench = Workbench(timeSource: { 0 })
+        let a = try input(at: point(180, 300), in: bench)
+        let b = try input(at: point(580, 300), in: bench)
+        wire(a, b, in: bench)
+        let original = try WorkbenchArchive(bench: bench).encoded()
+        let target = try #require(try wireTarget(at: point(380, 300), in: bench))
+        bench.selectWireTarget(target)
+        bench.finishWire(atLooseEnd: point(380, 300))
+        #expect(try WorkbenchArchive(bench: bench).encoded() == original)
+
+        bench.finishWire(atLooseEnd: point(380, 450))
+        let branch = try #require(bench.wires.last)
+        #expect(bench.wires.count == 3 && bench.junctions.count == 2)
+        #expect(bench.junctions[branch.first.pinNumber] == point(380, 300))
+        #expect(bench.junctions[branch.second.pinNumber] == point(380, 450))
+        let net = try #require(bench.circuitNet(at: a))
+        #expect(bench.circuitNet(at: b) === net && bench.circuitNet(at: branch.second) === net)
+        bench.undo()
+        #expect(try WorkbenchArchive(bench: bench).encoded() == original)
+        bench.redo()
+        #expect(bench.wires.count == 3 && bench.junctions.count == 2)
+    }
+
     @Test func namedNetLabelsCarryLogicIntoScopeAndReportContention() throws {
         let bench = Workbench(timeSource: { 0 })
         let driver = WorkbenchSwitch(showsValue: true)

@@ -17,6 +17,12 @@ The application opens directly into the Circuit Workbench. Users can place compo
 
 The macOS app includes an AppIcon asset in Debug and Release. The built app keeps the bundle name CMOS4000Simulator.
 
+### Workbench free-space wire termination
+
+- While routing, double-click empty grid to finish at a snapped point marked by a hollow circle. A single click adds a bend after the double-click interval. Escape cancels the route. Clicking a pin, wire segment or junction connects there.
+- In Schematic and Physical DIP views, the endpoint belongs to the wire's net and supports starting another wire, attaching a net label and snapping a supported component pin onto it. Independent crossings stay separate. The endpoint survives save and reopen, and completion is one Undo/Redo step.
+- Previous verification passed the native ARM64 build and 43 focused tests. The owner confirmed manual acceptance.
+
 ### Workbench electrical net labels and wire branching
 
 - Matching case-sensitive net labels connect pins, wire segments and junctions within the current circuit. Labels can be renamed, moved and removed. Archives with labels use schema version 3, and the Workbench continues to read versions 1 and 2.

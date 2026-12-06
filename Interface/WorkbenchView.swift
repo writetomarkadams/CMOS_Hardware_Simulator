@@ -567,7 +567,7 @@ struct WorkbenchView: View {
                     .lineLimit(1)
             } else if bench.wireStart != nil {
                 let source = bench.selectedTerminal.map { bench.label(for: $0) } ?? "wire segment"
-                Text("Wiring from \(source) · Click a pin, wire or junction to finish")
+                Text("Wiring from \(source) · Click a connection or double-click empty grid to finish")
                     .lineLimit(1)
                 Button("Cancel", action: bench.cancelWire)
                     .keyboardShortcut(.cancelAction)
@@ -1618,13 +1618,18 @@ struct WorkbenchView: View {
         }
         .contentShape(Rectangle())
         .accessibilityHidden(true)
-        .gesture(SpatialTapGesture().onEnded { tap in
-            if bench.wireStart != nil {
-                bench.addBend(at: snap(camera.worldPoint(at: tap.location)))
-            } else {
+        .gesture(SpatialTapGesture(count: 2).exclusively(before: SpatialTapGesture()).onEnded { taps in
+            guard bench.wireStart != nil else {
                 bench.selectWire(nil)
                 selectedParts.removeAll()
                 canvasFocused = true
+                return
+            }
+            switch taps {
+            case .first(let tap):
+                bench.finishWire(atLooseEnd: camera.worldPoint(at: tap.location))
+            case .second(let tap):
+                bench.addBend(at: snap(camera.worldPoint(at: tap.location)))
             }
         })
         .simultaneousGesture(

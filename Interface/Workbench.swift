@@ -1111,6 +1111,11 @@ final class Workbench {
                     scopeProbes[channel] = .netPin(pin)
                 }
             }
+            for index in netLabels.indices {
+                if let pin = looseEnds[netLabels[index].terminal] {
+                    netLabels[index].terminal = pin
+                }
+            }
             for end in looseEnds.keys { junctions.removeValue(forKey: end.pinNumber) }
         }
         for contact in snap.contacts {
@@ -1581,16 +1586,6 @@ final class Workbench {
         let bends = pendingBends
         guard recordEdit(completingWire: true) else { return }
 
-        func materialize(_ target: WireTarget) -> WorkbenchTerminal {
-            switch target {
-            case .terminal(let terminal): return terminal
-            case .segment(let split):
-                // Both targets were validated before recording the edit. A split retains the original wire ID.
-                let index = wires.firstIndex { $0.id == split.id }!
-                return splitWire(at: index, split: split, route: .straight)
-            }
-        }
-
         let first: WorkbenchTerminal
         let second: WorkbenchTerminal
         if case .segment(let a) = source, case .segment(let b) = target, a.id == b.id {
@@ -1605,6 +1600,48 @@ final class Workbench {
             first = materialize(source)
             second = materialize(target)
         }
+        appendCompletedWire(from: first, to: second, bends: bends)
+    }
+
+    func finishWire(atLooseEnd point: CGPoint) {
+        guard wiringEnabled, let source = wireStart, canUseWireTarget(source),
+              let start = wireStartLocation(source) else { return }
+        let endpoint = WorkbenchWire.snap(point)
+        var bends = pendingBends
+        if bends.last == endpoint { bends.removeLast() }
+        guard WorkbenchWire.gridRoute(from: start, through: bends + [endpoint]).count > 1,
+              recordEdit(completingWire: true) else { return }
+
+        let first = materialize(source)
+        let second = WorkbenchTerminal.junction(nextWireID)
+        junctions[second.pinNumber] = endpoint
+        appendCompletedWire(from: first, to: second, bends: bends)
+    }
+
+    private func wireStartLocation(_ target: WireTarget) -> CGPoint? {
+        switch target {
+        case .segment(let split): return split.point
+        case .terminal(let terminal):
+            if terminal.isJunction { return junctions[terminal.pinNumber] }
+            guard let part = parts.first(where: { $0.id == terminal.partID }) else { return nil }
+            let turns = rotations[part.id, default: 0]
+            let layout = SchematicPartGeometry(part: part, turns: turns, appearance: componentAppearance)
+            return layout.location(of: terminal.pinNumber, at: positions[part.id] ?? CGPoint(x: 20, y: 20),
+                                   turns: turns, imported: part.importedSymbol != nil)
+        }
+    }
+
+    private func materialize(_ target: WireTarget) -> WorkbenchTerminal {
+        switch target {
+        case .terminal(let terminal): return terminal
+        case .segment(let split):
+            // The target was validated before recording the edit. A split retains the original wire ID.
+            let index = wires.firstIndex { $0.id == split.id }!
+            return splitWire(at: index, split: split, route: .straight)
+        }
+    }
+
+    private func appendCompletedWire(from first: WorkbenchTerminal, to second: WorkbenchTerminal, bends: [CGPoint]) {
         wires.append(WorkbenchWire(id: nextWireID, first: first, second: second,
                                    bends: bends, colour: newWireColour))
         nextWireID += 1
