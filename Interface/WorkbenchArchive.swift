@@ -110,16 +110,23 @@ struct WorkbenchArchive: Codable, FileDocument {
     private let parts: [Part]
     let wires: [WorkbenchWire]
     let junctions: [Int: CGPoint]
+    let netLabels: [WorkbenchNetLabel]?
     let schematicMarks: [SchematicMark]?
     private let scopeProbes: [Int: ScopeProbe]?
 
     init(bench: Workbench, partIDs: Set<Int>? = nil, wires: [WorkbenchWire]? = nil,
          junctions: [Int: CGPoint]? = nil) throws {
-        version = 2
         powerMode = bench.powerMode
         componentAppearance = partIDs == nil ? bench.componentAppearance : nil
         self.wires = wires ?? bench.wires
         self.junctions = junctions ?? bench.junctions
+        let labels = bench.netLabels.filter { label in
+            guard let partIDs else { return true }
+            let endpoint = label.terminal
+            return endpoint.isJunction ? junctions?[endpoint.pinNumber] != nil : partIDs.contains(endpoint.partID)
+        }
+        netLabels = labels.isEmpty ? nil : labels
+        version = labels.isEmpty ? 2 : 3
         schematicMarks = partIDs == nil && !bench.schematicMarks.isEmpty ? bench.schematicMarks : nil
         scopeProbes = partIDs == nil && !bench.scopeProbes.isEmpty ? bench.scopeProbes : nil
         parts = try bench.parts.filter { partIDs?.contains($0.id) ?? true }.map { part in
@@ -148,7 +155,7 @@ struct WorkbenchArchive: Codable, FileDocument {
     }
 
     func makeCircuit() throws -> Circuit {
-        guard (1...2).contains(version) else { throw ArchiveError.unsupportedVersion }
+        guard (1...3).contains(version) else { throw ArchiveError.unsupportedVersion }
         var circuit = Circuit()
         var packages: [Int: (kind: MultiUnitChip, chip: any LogicComponent, units: Set<Int>)] = [:]
         var seenParts: [Int: WorkbenchPart] = [:]
@@ -289,6 +296,11 @@ struct WorkbenchArchive: Codable, FileDocument {
             endpoint.isJunction ? junctions[endpoint.pinNumber] != nil
                 : seenParts[endpoint.partID]?.pins[endpoint.pinNumber] != nil
         }
+        let labels = netLabels ?? []
+        guard labels.isEmpty || version >= 3,
+              Set(labels.map(\.id)).count == labels.count,
+              labels.allSatisfy({ validEndpoint($0.terminal) &&
+                  WorkbenchNetLabel.normalizedName($0.name) == $0.name }) else { throw ArchiveError.invalidCircuit }
         var wireIDs: Set<Int> = []
         for wire in circuit.wires {
             guard validID(wire.id), wireIDs.insert(wire.id).inserted,

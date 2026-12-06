@@ -48,6 +48,287 @@ struct WirePlacementTests {
         return CGSize(width: target.x - start.x + 2, height: target.y - start.y)
     }
 
+    private func wireTarget(at point: CGPoint, in bench: Workbench) throws -> Workbench.WireTarget? {
+        let routes = try bench.wires.compactMap { wire -> (WorkbenchWire, [CGPoint])? in
+            let first = try location(wire.first, in: bench)
+            let second = try location(wire.second, in: bench)
+            return wire.isDrawn(from: first, to: second) ? (wire, wire.route(from: first, to: second)) : nil
+        }
+        return Workbench.wireTarget(near: point, radius: 6, routes: routes, junctions: bench.junctions)
+    }
+
+    @Test func namedNetLabelsCarryLogicIntoScopeAndReportContention() throws {
+        let bench = Workbench(timeSource: { 0 })
+        let driver = WorkbenchSwitch(showsValue: true)
+        bench.add("Logic Input", component: driver)
+        let high = pin(try #require(bench.parts.last?.id))
+        bench.toggle(driver)
+        let low = pin(add(WorkbenchSwitch(showsValue: true), in: bench, at: point(400, 200)))
+        let input = pin(add(CD4510(), in: bench, at: point(700, 300)), 10)
+        #expect(bench.assignScopeProbe(.pin(input), to: 0))
+        #expect(bench.placeNetLabel("STEP", at: .terminal(high)))
+        #expect(bench.placeNetLabel(" STEP ", at: .terminal(input)))
+        #expect(bench.placeNetLabel("step", at: .terminal(low)))
+        let probe = try #require(bench.scopeProbes[0])
+        #expect(bench.scopeNet(for: probe) === bench.circuitNet(at: high))
+        #expect(bench.scopeNet(for: probe)?.state == .high)
+        #expect(bench.circuitNet(at: low) !== bench.circuitNet(at: high))
+        #expect(bench.readings[input] == .high)
+        #expect(!bench.showsOpenPinMarker(input))
+
+        let id = try #require(bench.netLabels.last?.id)
+        #expect(bench.renameNetLabel(id, to: "STEP"))
+        #expect(bench.scopeNet(for: probe)?.state == .undefined)
+        bench.undo()
+        #expect(bench.scopeNet(for: probe)?.state == .high)
+        bench.redo()
+        #expect(bench.scopeNet(for: probe)?.state == .undefined)
+        bench.removeNetLabel(id)
+        #expect(bench.scopeNet(for: probe)?.state == .high)
+
+        let data = try WorkbenchArchive(bench: bench).encoded()
+        let otherDocument = Workbench(timeSource: { 0 })
+        try otherDocument.open(JSONDecoder().decode(WorkbenchArchive.self, from: data))
+        #expect(otherDocument.netLabels == bench.netLabels)
+        #expect(otherDocument.scopeProbes == bench.scopeProbes)
+        #expect(otherDocument.scopeNet(for: probe)?.state == .high)
+        #expect(otherDocument.scopeNet(for: probe) !== bench.scopeNet(for: probe))
+        #expect(try WorkbenchArchive(bench: otherDocument).encoded() == data)
+
+        bench.clear()
+        #expect(bench.netLabels.isEmpty)
+        bench.undo()
+        #expect(bench.scopeNet(for: probe)?.state == .high)
+    }
+
+    @Test func scopeCapturesClockEdgesAcrossNetLabels() throws {
+        let bench = Workbench(timeSource: { 0 })
+        let clock = WorkbenchClock()
+        let source = pin(add(clock, in: bench, at: point(100, 100)))
+        let input = pin(add(WorkbenchLED(), in: bench, at: point(500, 100)))
+        #expect(bench.placeNetLabel("CLOCK", at: .terminal(source)))
+        #expect(bench.placeNetLabel("CLOCK", at: .terminal(input)))
+        #expect(bench.placeScopeProbe(.netPin(input)))
+        bench.runClock(clock, hertz: 1000)
+        bench.serviceSimulation(until: 0.002)
+        let trace = bench.scope.samples(channel: 0, in: 0...1)
+        #expect(trace.map(\.value) == [.logic(.low), .logic(.high), .logic(.low), .logic(.high), .logic(.low)])
+    }
+
+    @Test func invalidNetLabelAnchorDoesNotReplaceCircuit() throws {
+        let bench = Workbench(timeSource: { 0 })
+        let input = pin(add(WorkbenchLED(), in: bench, at: point(400, 100)))
+        #expect(!bench.placeNetLabel("  ", at: .terminal(input)))
+        #expect(bench.placeNetLabel("OK", at: .terminal(input)))
+        let original = try WorkbenchArchive(bench: bench).encoded()
+        var json = try #require(JSONSerialization.jsonObject(with: original) as? [String: Any])
+        var labels = try #require(json["netLabels"] as? [[String: Any]])
+        labels[0]["terminal"] = ["partID": 0, "pinNumber": 999]
+        json["netLabels"] = labels
+        let invalid = try JSONDecoder().decode(WorkbenchArchive.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(throws: (any Error).self) { try bench.open(invalid) }
+        #expect(try WorkbenchArchive(bench: bench).encoded() == original)
+    }
+
+    @Test(arguments: [ComponentAppearance.schematic, .physicalDIP])
+    func netLabelPlacementOnWireKeepsCrossingsSeparate(appearance: ComponentAppearance) throws {
+        let bench = Workbench(timeSource: { 0 })
+        bench.setComponentAppearance(appearance)
+        let a = try input(at: point(180, 300), in: bench)
+        let b = try input(at: point(580, 300), in: bench)
+        let c = try input(at: point(380, 200), in: bench)
+        let d = try input(at: point(380, 450), in: bench)
+        wire(a, b, in: bench)
+        wire(c, d, in: bench)
+        #expect(try wireTarget(at: point(380, 300), in: bench) == nil)
+        let original = try #require(bench.wires.first)
+        let probe = ScopeProbe.wirePoint(id: original.id, fraction: 0.5)
+        #expect(bench.assignScopeProbe(probe, to: 0))
+        let segment = try #require(try wireTarget(at: point(300, 300), in: bench))
+        #expect(bench.placeNetLabel("A", at: segment))
+        let label = try #require(bench.netLabels.first)
+        #expect(label.terminal.isJunction)
+        #expect(bench.circuitNet(at: label.terminal) === bench.circuitNet(at: a))
+        #expect(bench.scopeProbes[0].flatMap { bench.scopeNet(for: $0) } === bench.circuitNet(at: b))
+        #expect(bench.circuitNet(at: b) !== bench.circuitNet(at: c))
+        #expect(bench.placeNetLabel("B", at: .terminal(label.terminal)))
+        #expect(bench.placeNetLabel("B", at: .terminal(d)))
+        #expect(bench.circuitNet(at: a) === bench.circuitNet(at: c))
+
+        #expect(bench.placeNetLabel("B", at: .terminal(d), moving: bench.netLabels[1].id))
+        #expect(bench.circuitNet(at: a) !== bench.circuitNet(at: c))
+        bench.undo()
+        #expect(bench.circuitNet(at: a) === bench.circuitNet(at: c))
+        bench.redo()
+        #expect(bench.circuitNet(at: a) !== bench.circuitNet(at: c))
+    }
+
+    @Test func legacyArchiveAndImportedWireNamesKeepExistingConnectivity() throws {
+        let bench = Workbench(timeSource: { 0 })
+        let a = try input(at: point(180, 300), in: bench)
+        let b = try input(at: point(580, 300), in: bench)
+        let c = try input(at: point(180, 450), in: bench)
+        let d = try input(at: point(580, 450), in: bench)
+        wire(a, b, in: bench)
+        wire(c, d, in: bench)
+        var json = try #require(JSONSerialization.jsonObject(with: WorkbenchArchive(bench: bench).encoded()) as? [String: Any])
+        #expect(json["version"] as? Int == 2)
+        #expect(json["netLabels"] == nil)
+        var wires = try #require(json["wires"] as? [[String: Any]])
+        for index in wires.indices { wires[index]["netName"] = "same imported name" }
+        json["wires"] = wires
+        let legacy = try JSONDecoder().decode(WorkbenchArchive.self, from: JSONSerialization.data(withJSONObject: json))
+        try bench.open(legacy)
+        #expect(bench.netLabels.isEmpty)
+        #expect(bench.circuitNet(at: a) === bench.circuitNet(at: b))
+        #expect(bench.circuitNet(at: a) !== bench.circuitNet(at: c))
+    }
+
+    @Test(arguments: [ComponentAppearance.schematic, .physicalDIP])
+    func wiringFromSegmentOrJunctionAndBackToSegment(appearance: ComponentAppearance) throws {
+        let bench = Workbench(timeSource: { 0 })
+        bench.setComponentAppearance(appearance)
+        let a = try input(at: point(180, 300), in: bench)
+        let b = try input(at: point(580, 400), in: bench)
+        let chip = add(CD4510(), in: bench, at: point(700, 130))
+        let branchPin = pin(chip, 15), secondPin = pin(chip, 10), thirdPin = pin(chip, 9), fourthPin = pin(chip, 1)
+        let corner = point(580, 300)
+        bench.newWireColour = .violet
+        wire(a, b, in: bench, via: [corner])
+        let original = try #require(bench.wires.first)
+        let splitPoint = point(380, 300)
+        let source = try #require(try wireTarget(at: point(381, 302), in: bench))
+        let initialProbes: [Int: ScopeProbe] = [
+            0: .wirePoint(id: original.id, fraction: 0.2),
+            1: .wirePoint(id: original.id, fraction: 0.4),
+            2: .wirePoint(id: original.id, fraction: 0.7)
+        ]
+        for (channel, probe) in initialProbes {
+            #expect(bench.assignScopeProbe(probe, to: channel))
+        }
+
+        let originalArchive = try WorkbenchArchive(bench: bench).encoded()
+        bench.selectWireTarget(source)
+        bench.addBend(at: point(380, 200))
+        #expect(bench.wireStart == source)
+        #expect(try WorkbenchArchive(bench: bench).encoded() == originalArchive)
+        bench.cancelWire()
+        #expect(bench.wireStart == nil && bench.pendingBends.isEmpty)
+        #expect(try WorkbenchArchive(bench: bench).encoded() == originalArchive)
+
+        bench.newWireColour = .blue
+        bench.wiringEnabled = false
+        bench.selectWire(original.id)
+        bench.selectWireTarget(source)
+        #expect(bench.wireStart == nil && bench.selectedWireID == original.id)
+        bench.wiringEnabled = true
+        bench.selectWireTarget(source)
+        bench.addBend(at: point(380, 200))
+        bench.select(branchPin)
+        let head = try #require(bench.wires.first)
+        let branch = try #require(bench.wires.last)
+        let junction = head.second
+        let tail = try #require(bench.wires.first { $0.second == b })
+        #expect(head.id == original.id && head.colour == .violet && tail.colour == .violet)
+        #expect(branch.first == junction && branch.second == branchPin && branch.colour == .blue)
+        #expect(branch.bends == [point(380, 200)])
+        #expect(bench.junctions[junction.pinNumber] == splitPoint)
+        #expect(head.route(from: point(180, 300), to: splitPoint) == [point(180, 300), splitPoint])
+        #expect(tail.route(from: splitPoint, to: point(580, 400)) == [splitPoint, corner, point(580, 400)])
+        #expect(bench.scopeProbes[0] == .wirePoint(id: original.id, fraction: 0.5))
+        #expect(bench.scopeProbes[1] == .netPin(junction))
+        guard case .wirePoint(let id, let fraction) = bench.scopeProbes[2] else {
+            Issue.record("Probe on the second half of the wire was lost")
+            return
+        }
+        #expect(id == tail.id && abs(fraction - 0.5) < 1e-9)
+
+        bench.undo()
+        #expect(try WorkbenchArchive(bench: bench).encoded() == originalArchive)
+        bench.redo()
+        #expect(bench.wires.count == 3 && bench.scopeProbes[1] == .netPin(junction))
+
+        let existingJunction = try #require(try wireTarget(at: splitPoint, in: bench))
+        #expect(existingJunction == .terminal(junction))
+        bench.selectWireTarget(existingJunction)
+        bench.select(secondPin)
+        #expect(bench.wires.last?.first == junction && bench.junctions.count == 1)
+        bench.select(thirdPin)
+        bench.selectWireTarget(try #require(try wireTarget(at: point(580, 360), in: bench)))
+        #expect(bench.wires.last?.first == thirdPin && bench.junctions.count == 2)
+
+        bench.select(fourthPin)
+        bench.selectWireTarget(try #require(try wireTarget(at: splitPoint, in: bench)))
+        #expect(bench.wires.last?.first == fourthPin && bench.wires.last?.second == junction)
+        #expect(bench.junctions.count == 2)
+
+        let reopened = Workbench(timeSource: { 0 })
+        try reopened.open(JSONDecoder().decode(WorkbenchArchive.self, from: WorkbenchArchive(bench: bench).encoded()))
+        #expect(reopened.componentAppearance == appearance)
+        #expect(reopened.junctions == bench.junctions && reopened.scopeProbes == bench.scopeProbes)
+        let net = try #require(reopened.circuitNet(at: a))
+        for terminal in [b, branchPin, secondPin, thirdPin, fourthPin, junction] {
+            #expect(reopened.circuitNet(at: terminal) === net)
+        }
+    }
+
+    @Test func wireToWireBridgesOnlyTheChosenSegments() throws {
+        let bench = Workbench(timeSource: { 0 })
+        let a = try input(at: point(100, 300), in: bench)
+        let b = try input(at: point(500, 300), in: bench)
+        let c = try input(at: point(300, 100), in: bench)
+        let d = try input(at: point(300, 500), in: bench)
+        let e = try input(at: point(400, 100), in: bench)
+        let f = try input(at: point(400, 250), in: bench)
+        wire(a, b, in: bench)
+        wire(c, d, in: bench)
+        wire(e, f, in: bench)
+
+        #expect(try wireTarget(at: point(300, 300), in: bench) == nil)
+        #expect(bench.circuitNet(at: a) !== bench.circuitNet(at: c))
+        let first = try #require(try wireTarget(at: point(220, 300), in: bench))
+        let second = try #require(try wireTarget(at: point(400, 200), in: bench))
+        bench.selectWireTarget(first)
+        bench.addBend(at: point(220, 200)) // This route crosses the independent vertical wire.
+        bench.selectWireTarget(second)
+        #expect(bench.junctions.count == 2 && bench.wires.count == 6)
+        #expect(bench.circuitNet(at: a) === bench.circuitNet(at: e))
+        #expect(bench.circuitNet(at: a) !== bench.circuitNet(at: c))
+        #expect(try wireTarget(at: point(300, 200), in: bench) == nil)
+
+        bench.undo()
+        #expect(bench.junctions.isEmpty && bench.wires.count == 3)
+        #expect(bench.circuitNet(at: a) !== bench.circuitNet(at: e))
+        bench.redo()
+        #expect(bench.junctions.count == 2 && bench.wires.count == 6)
+        #expect(bench.circuitNet(at: a) === bench.circuitNet(at: e))
+        #expect(bench.circuitNet(at: a) !== bench.circuitNet(at: c))
+    }
+
+    @Test func twoBranchPointsOnOneBentWireKeepTheMiddleAndProbe() throws {
+        let bench = Workbench(timeSource: { 0 })
+        let a = try input(at: point(100, 300), in: bench)
+        let b = try input(at: point(500, 500), in: bench)
+        let corner = point(500, 300)
+        wire(a, b, in: bench, via: [corner])
+        let id = try #require(bench.wires.first?.id)
+        #expect(bench.assignScopeProbe(.wirePoint(id: id, fraction: 2.0 / 3.0), to: 0))
+        let early = point(300, 300), late = point(500, 400)
+        bench.selectWireTarget(try #require(try wireTarget(at: late, in: bench)))
+        bench.addBend(at: point(300, 400))
+        bench.selectWireTarget(try #require(try wireTarget(at: early, in: bench)))
+        #expect(bench.wires.count == 4 && bench.junctions.count == 2)
+        let branch = try #require(bench.wires.last)
+        #expect(bench.junctions[branch.first.pinNumber] == late && bench.junctions[branch.second.pinNumber] == early)
+        let middle = try #require(bench.wires.first { $0.first == branch.second && $0.second == branch.first })
+        #expect(middle.route(from: early, to: late) == [early, corner, late])
+        guard case .wirePoint(let probeID, let fraction) = bench.scopeProbes[0] else {
+            Issue.record("Probe on the middle segment was lost")
+            return
+        }
+        #expect(probeID == middle.id && abs(fraction - 2.0 / 3.0) < 1e-9)
+    }
+
     @Test(arguments: [false, true])
     func resistorSplitsRouteAndPreservesProbes(vertical: Bool) throws {
         let bench = Workbench(timeSource: { 0 })

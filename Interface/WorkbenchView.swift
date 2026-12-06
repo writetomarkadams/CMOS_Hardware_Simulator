@@ -66,6 +66,17 @@ struct WorkbenchView: View {
     @State private var probePointer: CGPoint?
     @State private var probeMessage: String?
     @GestureState private var selectionBox: CGRect?
+    @State private var showingNetLabelEditor = false
+    @State private var netLabelName = ""
+    @State private var editingNetLabel: UUID?
+    @State private var netLabelPlacement: NetLabelPlacement?
+    @State private var netLabelMessage: String?
+
+    private struct NetLabelPlacement {
+        let name: String
+        let moving: UUID?
+    }
+
     @FocusState private var canvasFocused: Bool
     @GestureState private var dragPreview: Workbench.Movement?
     @State private var optionPressed = false
@@ -145,6 +156,22 @@ struct WorkbenchView: View {
                 catch { return }
             }
         }
+        .alert(editingNetLabel == nil ? "Add Net Label" : "Rename Net Label", isPresented: $showingNetLabelEditor) {
+            TextField("Net name", text: $netLabelName)
+            Button("Cancel", role: .cancel) {}
+            Button(editingNetLabel == nil ? "Place" : "Rename") {
+                if let id = editingNetLabel {
+                    if !bench.renameNetLabel(id, to: netLabelName) {
+                        netLabelMessage = "Could not rename the net label"
+                    }
+                } else if let name = WorkbenchNetLabel.normalizedName(netLabelName) {
+                    beginNetLabelPlacement(name)
+                }
+            }
+            .disabled(WorkbenchNetLabel.normalizedName(netLabelName) == nil)
+        } message: {
+            Text("Matching names connect electrically in this circuit. Names are case-sensitive.")
+        }
         .navigationTitle("Circuit Workbench — \(bench.documentFilename)")
         .focusedSceneValue(\.workbenchActions, commands)
         .background(WorkbenchWindowBridge(bench: bench, isDirty: bench.isDirty))
@@ -219,6 +246,9 @@ struct WorkbenchView: View {
                                       worldOrigin: worldOrigin, viewport: viewport.size)
                         }
                         .overlay { pinMarkers(at: pinLocations, worldOrigin: worldOrigin) }
+                        .overlay(alignment: .topLeading) {
+                            netLabelMarkers(pins: pinLocations, movement: movement, worldOrigin: worldOrigin)
+                        }
                         .environment(\.schematicZoom, camera.scale)
                         .coordinateSpace(name: canvasSpace)
                         .scaleEffect(camera.scale, anchor: .topLeading)
@@ -252,6 +282,11 @@ struct WorkbenchView: View {
                         probeLayer(pins: pinLocations, movement: movement)
                     }
                 }
+                .overlay {
+                    if let netLabelPlacement {
+                        netLabelPlacementLayer(netLabelPlacement, pins: pinLocations)
+                    }
+                }
                 .background {
                     WorkbenchNavigation(
                         style: navigationStyle,
@@ -268,6 +303,10 @@ struct WorkbenchView: View {
                 }
                 .clipped()
                 .contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    if case .active(let point) = phase { pointerLocation = point }
+                    else { pointerLocation = nil }
+                }
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { viewportSize = $0 }
                 .focusable()
                 .focused($canvasFocused)
@@ -281,13 +320,15 @@ struct WorkbenchView: View {
                 }
                 .onKeyPress(.escape) {
                     if bench.releasePressedSwitches() { return .handled }
-                    if placement != nil {
+                    if netLabelPlacement != nil {
+                        endNetLabelPlacement()
+                    } else if placement != nil {
                         placement = nil
                     } else if placingProbe {
                         endProbePlacement()
                     } else if drag != nil {
                         dragCancelled = true
-                    } else if bench.selectedTerminal != nil {
+                    } else if bench.wireStart != nil {
                         bench.cancelWire()
                     } else if !selectedParts.isEmpty || bench.selectedWireID != nil {
                         selectedParts.removeAll()
@@ -380,6 +421,8 @@ struct WorkbenchView: View {
             wireColourMenu
             stripButton("Probe", icon: "eyedropper", active: placingProbe) { beginProbePlacement() }
                 .accessibilityAddTraits(placingProbe ? .isSelected : [])
+            stripButton("Net Label…", icon: "tag", active: netLabelPlacement != nil) { editNetLabel() }
+                .disabled(bench.parts.isEmpty && bench.junctions.isEmpty)
             Divider()
             stripButton("Add Part…", icon: "plus") { showingLibrary = true }
                 .keyboardShortcut("a", modifiers: [])
@@ -493,6 +536,7 @@ struct WorkbenchView: View {
     }
 
     private func setWiringEnabled(_ enabled: Bool) {
+        endNetLabelPlacement()
         endProbePlacement()
         if !enabled { bench.cancelWire() }
         bench.wiringEnabled = enabled
@@ -504,7 +548,14 @@ struct WorkbenchView: View {
             : bench.clockIsBehind ? "Clock behind"
             : bench.hasRunningClocks ? "Running" : "Ready"
         return HStack(spacing: 10) {
-            if placement != nil {
+            if let netLabelPlacement {
+                Text(netLabelMessage ?? "Place \(netLabelPlacement.name) on a pin, wire or junction")
+                    .lineLimit(1)
+                Button("Cancel", action: endNetLabelPlacement)
+                    .controlSize(.mini)
+            } else if let netLabelMessage {
+                Text(netLabelMessage).lineLimit(1)
+            } else if placement != nil {
                 Text("Click to place copies · Esc to cancel")
             } else if let probeMessage {
                 Text(probeMessage).lineLimit(1)
@@ -514,14 +565,15 @@ struct WorkbenchView: View {
             } else if bench.nextScopeChannel == nil && !bench.wiringEnabled {
                 Text("Click a probe marker to move it or right-click to remove it")
                     .lineLimit(1)
-            } else if let selected = bench.selectedTerminal {
-                Text("Wiring \(bench.label(for: selected)) · Click to bend, click a pin or an unambiguous wire segment to finish")
+            } else if bench.wireStart != nil {
+                let source = bench.selectedTerminal.map { bench.label(for: $0) } ?? "wire segment"
+                Text("Wiring from \(source) · Click a pin, wire or junction to finish")
                     .lineLimit(1)
                 Button("Cancel", action: bench.cancelWire)
                     .keyboardShortcut(.cancelAction)
                     .controlSize(.mini)
             } else {
-                Text(bench.wiringEnabled ? "Click a pin to start wiring" : "Drag empty canvas to select parts")
+                Text(bench.wiringEnabled ? "Click a pin, wire or junction to start wiring" : "Drag empty canvas to select parts")
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -552,7 +604,7 @@ struct WorkbenchView: View {
     }
 
     private var commands: WorkbenchActions? {
-        guard !showingLibrary, editingResistance == nil, editingCapacitance == nil, editingTransistor == nil, editingOscillator == nil,
+        guard !showingLibrary, !showingNetLabelEditor, editingResistance == nil, editingCapacitance == nil, editingTransistor == nil, editingOscillator == nil,
               importFile == nil else { return nil }
         return WorkbenchActions(
             open: { chooseFile(importing: false) }, save: { saveCircuit() }, saveAs: { saveCircuit(saveAs: true) },
@@ -738,6 +790,7 @@ struct WorkbenchView: View {
         workflow.perform {
             guard workflow.permitsLeaving(bench) else { return false }
             bench.clear()
+            endNetLabelPlacement()
             placement = nil
             selectedParts.removeAll()
             occupiedBounds.removeAll()
@@ -766,6 +819,7 @@ struct WorkbenchView: View {
                     defer { if accessing { url.stopAccessingSecurityScopedResource() } }
                     let archive = try JSONDecoder().decode(WorkbenchArchive.self, from: Data(contentsOf: url))
                     try bench.open(archive, at: url)
+                    endNetLabelPlacement()
                     placement = nil
                     camera = WorkbenchViewport()
                     fitOnOpen = bench.hasCircuit
@@ -783,6 +837,7 @@ struct WorkbenchView: View {
         workflow.perform {
             if replacing && !workflow.permitsLeaving(bench) { return false }
             guard let first = bench.importCircuit(file.preview, replacing: replacing) else { return false }
+            endNetLabelPlacement()
             placement = nil
             selectedParts.removeAll()
             occupiedBounds.removeAll()
@@ -865,12 +920,12 @@ struct WorkbenchView: View {
     private func partDrag(_ id: Int) -> some Gesture {
         DragGesture(minimumDistance: 6 / camera.scale, coordinateSpace: .named(canvasSpace))
             .updating($dragPreview) { value, state, _ in
-                guard bench.selectedTerminal == nil else { return }
+                guard bench.wireStart == nil else { return }
                 let ids = selectedParts.contains(id) ? selectedParts : [id]
                 state = bench.placementMovement(of: ids, by: value.translation, zoom: camera.scale)
             }
             .onEnded { value in
-                guard !dragCancelled, bench.selectedTerminal == nil else { return }
+                guard !dragCancelled, bench.wireStart == nil else { return }
                 let ids = selectedParts.contains(id) ? selectedParts : [id]
                 bench.finishPlacement(of: ids, by: value.translation, zoom: camera.scale,
                                       snappingEnabled: !(NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags)
@@ -883,14 +938,15 @@ struct WorkbenchView: View {
 
     private let clipboardType = NSPasteboard.PasteboardType("com.cmos4000simulator.workbench-selection")
     private var canCopySelection: Bool {
-        !selectedParts.isEmpty && placement == nil && drag == nil && bench.selectedTerminal == nil
+        !selectedParts.isEmpty && placement == nil && drag == nil && bench.wireStart == nil
     }
     private var canPasteSelection: Bool {
-        placement == nil && drag == nil && bench.selectedTerminal == nil
+        placement == nil && drag == nil && bench.wireStart == nil
     }
 
     private func handleEditShortcut(_ key: String) -> Bool {
-        guard canvasFocused, !placingProbe, !showingLibrary, editingResistance == nil,
+        guard canvasFocused, !placingProbe, netLabelPlacement == nil, !showingNetLabelEditor,
+              !showingLibrary, editingResistance == nil,
               editingCapacitance == nil, editingTransistor == nil, editingOscillator == nil, importFile == nil else { return false }
         switch key {
         case "c":
@@ -1054,7 +1110,24 @@ struct WorkbenchView: View {
                 (WorkbenchTerminal.junction($0.key), $0.value)
             })) { current, _ in current }
             let routes = canvasWires(at: locations, movement: movement)
-            let visibleWires = routes.filter { $0.points.count > 1 }.map(\.wire)
+            let visibleRoutes = routes.filter { $0.points.count > 1 }
+            let connectionRoutes = visibleRoutes.map { (wire: $0.wire, points: $0.points) }
+            let target: (CGPoint) -> Workbench.WireTarget? = { point in
+                Workbench.wireTarget(near: point, radius: 6 / camera.scale,
+                                     routes: connectionRoutes, junctions: junctions)
+            }
+            let targetLocation: (Workbench.WireTarget) -> CGPoint? = { target in
+                switch target {
+                case .terminal(let terminal): return location(terminal)
+                case .segment(let split): return split.point
+                }
+            }
+            let pointer = pointerLocation.map { camera.worldPoint(at: $0) }
+            let snapTarget = bench.wiringEnabled && bench.hoveredTerminal == nil && placement == nil && movement == nil
+                ? pointer.flatMap(target) : nil
+            let snapPoint = snapTarget.flatMap(targetLocation)
+            let startPoint = bench.wireStart.flatMap(targetLocation)
+            let visibleWires = visibleRoutes.map(\.wire)
             let visibleIDs = Set(visibleWires.map(\.id))
             let pinContacts = bench.wires.filter {
                 $0.sourceRoute == .pinAttachment && !visibleIDs.contains($0.id)
@@ -1142,15 +1215,23 @@ struct WorkbenchView: View {
                         }
                     }
 
-                    if let selected = bench.selectedTerminal, let start = location(selected) {
+                    if let start = startPoint {
                         var bends = bench.pendingBends
                         if let hovered = bench.hoveredTerminal, let endpoint = location(hovered) {
                             bends.append(endpoint)
-                        } else if let pointerLocation {
-                            bends.append(snap(camera.worldPoint(at: pointerLocation)))
+                        } else if let snapPoint {
+                            bends.append(snapPoint)
+                        } else if let pointer {
+                            bends.append(snap(pointer))
                         }
                         let path = wirePath(WorkbenchWire.gridRoute(from: start, through: bends))
                         drawWire(path, colour: bench.newWireColour, in: context, dash: [5, 3])
+                    }
+                    let radius = 7 / camera.scale
+                    if let snapPoint {
+                        let ring = CGRect(x: snapPoint.x - radius, y: snapPoint.y - radius,
+                                          width: 2 * radius, height: 2 * radius)
+                        context.stroke(Path(ellipseIn: ring), with: .color(.green), lineWidth: 2.5 / camera.scale)
                     }
                 }
                 .allowsHitTesting(false)
@@ -1161,42 +1242,35 @@ struct WorkbenchView: View {
                         .contentShape(route.path.offsetBy(dx: -worldOrigin.x, dy: -worldOrigin.y).strokedPath(hitArea))
                         .gesture(SpatialTapGesture().onEnded { tap in
                             let worldClick = CGPoint(x: tap.location.x + worldOrigin.x, y: tap.location.y + worldOrigin.y)
-                            if bench.selectedTerminal == nil {
-                                selectWire(route.wire.id)
+                            if bench.wiringEnabled {
+                                if let connection = target(worldClick) {
+                                    selectedParts.removeAll()
+                                    bench.selectWireTarget(connection)
+                                    canvasFocused = true
+                                }
                             } else {
-                                let overlapping = routes.contains { other in
-                                    guard other.wire.id != route.wire.id,
-                                          other.path.strokedPath(StrokeStyle(lineWidth: 4 / camera.scale)).contains(worldClick)
-                                    else { return false }
-                                    let shared = [route.wire.first, route.wire.second].filter {
-                                        $0 == other.wire.first || $0 == other.wire.second
-                                    }
-                                    return !shared.contains {
-                                        guard let point = location($0) else { return false }
-                                        return hypot(point.x - worldClick.x, point.y - worldClick.y) <= 6 / camera.scale
-                                    }
-                                }
-                                if !overlapping {
-                                    connect(to: route.wire, points: route.points, near: worldClick)
-                                }
+                                selectWire(route.wire.id)
                             }
                         })
                         .contextMenu { wireContextMenu(route.wire) }
                 }
                 if bench.wiringEnabled {
-                    ForEach(openEnds, id: \.self) { endpoint in
-                        if let point = location(endpoint) {
-                            let ends = openEnds.filter { location($0) == point }
-                            if ends.first == endpoint, ends.allSatisfy({
-                                bench.circuitNet(at: $0) === bench.circuitNet(at: endpoint)
-                            }) {
-                                let diameter = 12 / camera.scale
-                                Color.clear
-                                    .frame(width: diameter, height: diameter)
-                                    .contentShape(Circle())
-                                    .onTapGesture { bench.select(endpoint) }
-                                    .position(x: point.x - worldOrigin.x, y: point.y - worldOrigin.y)
-                            }
+                    ForEach(junctions.keys.sorted(), id: \.self) { id in
+                        if let point = junctions[id] {
+                            let diameter = 12 / camera.scale
+                            Color.clear
+                                .frame(width: diameter, height: diameter)
+                                .contentShape(Circle())
+                                .gesture(SpatialTapGesture().onEnded { tap in
+                                    let click = CGPoint(x: point.x + tap.location.x - diameter / 2,
+                                                        y: point.y + tap.location.y - diameter / 2)
+                                    if let connection = target(click) {
+                                        selectedParts.removeAll()
+                                        bench.selectWireTarget(connection)
+                                        canvasFocused = true
+                                    }
+                                })
+                                .position(x: point.x - worldOrigin.x, y: point.y - worldOrigin.y)
                         }
                     }
                 }
@@ -1216,6 +1290,7 @@ struct WorkbenchView: View {
 
 
     private func beginProbePlacement(moving channel: Int? = nil) {
+        endNetLabelPlacement()
         if placingProbe && channel == nil {
             endProbePlacement()
             return
@@ -1264,6 +1339,102 @@ struct WorkbenchView: View {
             let points = wire.route(from: first, to: second)
             return CanvasWire(wire: wire, points: points, path: wirePath(points))
         }
+    }
+
+    private func editNetLabel(_ label: WorkbenchNetLabel? = nil) {
+        endNetLabelPlacement()
+        editingNetLabel = label?.id
+        netLabelName = label?.name ?? ""
+        showingNetLabelEditor = true
+    }
+
+    private func beginNetLabelPlacement(_ name: String, moving: UUID? = nil) {
+        bench.cancelWire()
+        endProbePlacement()
+        placement = nil
+        netLabelMessage = nil
+        netLabelPlacement = NetLabelPlacement(name: name, moving: moving)
+        canvasFocused = true
+    }
+
+    private func endNetLabelPlacement() {
+        netLabelPlacement = nil
+        netLabelMessage = nil
+    }
+
+    private func netLabelMarkers(pins: [WorkbenchTerminal: CGPoint], movement: Workbench.Movement?,
+                                 worldOrigin: CGPoint) -> some View {
+        let junctions = displayedJunctions(movement: movement)
+        return ForEach(bench.netLabels) { label in
+            if let point = label.terminal.isJunction ? junctions[label.terminal.pinNumber] : pins[label.terminal] {
+                let row = bench.netLabels.prefix { $0.id != label.id }.filter { $0.terminal == label.terminal }.count
+                let offset = CGFloat(row * 16 + 7)
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .overlay(alignment: .bottomLeading) {
+                        HStack(spacing: 2) {
+                            Image(systemName: "tag.fill").font(.system(size: 8))
+                            Text(label.name).font(.system(size: 10, weight: .medium, design: .monospaced))
+                        }
+                        .fixedSize()
+                        .padding(.horizontal, 3)
+                        .padding(.vertical, 1)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 3))
+                        .foregroundStyle(Color.accentColor)
+                        .offset(y: -offset)
+                        .onTapGesture(count: 2) { editNetLabel(label) }
+                        .contextMenu {
+                            Button("Rename Net Label…") { editNetLabel(label) }
+                            Button("Move Net Label") { beginNetLabelPlacement(label.name, moving: label.id) }
+                            Button("Delete Net Label", role: .destructive) { bench.removeNetLabel(label.id) }
+                        }
+                        .help("Right-click to rename, move or delete this net label.")
+                        .accessibilityLabel("Net label \(label.name)")
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        Path { path in
+                            path.move(to: CGPoint(x: 0.5, y: 0.5))
+                            path.addLine(to: CGPoint(x: 0.5, y: -offset))
+                        }
+                        .stroke(Color.accentColor, lineWidth: 1)
+                        .allowsHitTesting(false)
+                    }
+                    .position(x: point.x - worldOrigin.x, y: point.y - worldOrigin.y)
+            }
+        }
+    }
+
+    private func netLabelPlacementLayer(_ placement: NetLabelPlacement,
+                                        pins: [WorkbenchTerminal: CGPoint]) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(SpatialTapGesture().onEnded { tap in
+                let point = camera.worldPoint(at: tap.location)
+                let radius = 6 / camera.scale
+                let junctions = bench.junctions
+                let locations = pins.merging(Dictionary(uniqueKeysWithValues: junctions.map {
+                    (WorkbenchTerminal.junction($0.key), $0.value)
+                })) { current, _ in current }
+                let nearby = locations.map { ($0.key, hypot($0.value.x - point.x, $0.value.y - point.y)) }
+                    .filter { $0.1 <= radius }.sorted { $0.1 < $1.1 }
+                let target: Workbench.WireTarget?
+                if let (terminal, distance) = nearby.first {
+                    target = nearby.dropFirst().contains { abs($0.1 - distance) < 0.01 } ? nil : .terminal(terminal)
+                } else {
+                    let routes = canvasWires(at: locations, movement: nil).map { (wire: $0.wire, points: $0.points) }
+                    target = Workbench.wireTarget(near: point, radius: radius, routes: routes, junctions: junctions)
+                }
+                guard let target else {
+                    netLabelMessage = "Choose an unambiguous pin, wire segment or junction"
+                    return
+                }
+                if bench.placeNetLabel(placement.name, at: target, moving: placement.moving) {
+                    endNetLabelPlacement()
+                } else {
+                    netLabelMessage = "Could not place the net label"
+                }
+            })
+            .accessibilityHidden(true)
     }
 
     private func probeLayer(pins: [WorkbenchTerminal: CGPoint], movement: Workbench.Movement?) -> some View {
@@ -1447,18 +1618,8 @@ struct WorkbenchView: View {
         }
         .contentShape(Rectangle())
         .accessibilityHidden(true)
-        .onContinuousHover { phase in
-            switch phase {
-            case .active(let point):
-                bench.hoveredTerminal = nil
-                if bench.selectedTerminal != nil { pointerLocation = point }
-            case .ended:
-                pointerLocation = nil
-            }
-        }
-        .onChange(of: bench.selectedTerminal) { _, _ in pointerLocation = nil }
         .gesture(SpatialTapGesture().onEnded { tap in
-            if bench.selectedTerminal != nil {
+            if bench.wireStart != nil {
                 bench.addBend(at: snap(camera.worldPoint(at: tap.location)))
             } else {
                 bench.selectWire(nil)
@@ -1469,11 +1630,11 @@ struct WorkbenchView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 5)
                 .updating($selectionBox) { value, box, _ in
-                    guard bench.selectedTerminal == nil else { return }
+                    guard bench.wireStart == nil else { return }
                     box = selectionRectangle(from: value.startLocation, to: value.location)
                 }
                 .onEnded { value in
-                    guard bench.selectedTerminal == nil else { return }
+                    guard bench.wireStart == nil else { return }
                     let box = selectionRectangle(from: camera.worldPoint(at: value.startLocation),
                                                  to: camera.worldPoint(at: value.location))
                     selectedParts = Set(occupiedBounds.keys.filter { id in
@@ -1524,30 +1685,6 @@ struct WorkbenchView: View {
             if closest == nil || distance < closest!.distance { closest = (projection, index, distance) }
         }
         return closest
-    }
-
-    private func connect(to wire: WorkbenchWire, points: [CGPoint], near click: CGPoint) {
-        guard let closest = project(click, onto: points),
-              let first = points.first, let last = points.last else { return }
-        let a = points[closest.segment]
-        let b = points[closest.segment + 1]
-        let snapped = snap(closest.point)
-        let point: CGPoint
-        if a.y == b.y {
-            point = CGPoint(x: min(max(snapped.x, min(a.x, b.x)), max(a.x, b.x)), y: a.y)
-        } else {
-            point = CGPoint(x: a.x, y: min(max(snapped.y, min(a.y, b.y)), max(a.y, b.y)))
-        }
-        if point == first || hypot(click.x - first.x, click.y - first.y) <= 6 / camera.scale {
-            bench.select(wire.first)
-        } else if point == last || hypot(click.x - last.x, click.y - last.y) <= 6 / camera.scale {
-            bench.select(wire.second)
-        } else {
-            bench.joinWire(wire.id, at: point,
-                           before: Array(points.dropFirst().prefix(closest.segment)),
-                           after: Array(points.dropFirst(closest.segment + 1).dropLast()),
-                           splitFraction: routeLength(Array(points.prefix(closest.segment + 1)) + [point]) / routeLength(points))
-        }
     }
 
     @ViewBuilder

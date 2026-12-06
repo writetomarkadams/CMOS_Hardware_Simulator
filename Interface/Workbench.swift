@@ -12,6 +12,20 @@ struct WorkbenchTerminal: Hashable, Codable {
     static func junction(_ id: Int) -> Self { Self(partID: 0, pinNumber: id) }
 }
 
+struct WorkbenchNetLabel: Identifiable, Codable, Equatable {
+    let id: UUID
+    var name: String
+    var terminal: WorkbenchTerminal
+
+    static func normalizedName(_ name: String) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.rangeOfCharacter(from: .newlines.union(.controlCharacters)) == nil else {
+            return nil
+        }
+        return trimmed
+    }
+}
+
 enum MultiUnitChip: String, CaseIterable, Identifiable, Codable {
     case and = "4081"
     case hc00 = "74HC00"
@@ -431,6 +445,7 @@ final class WorkbenchLED: LogicComponent {
 final class Workbench {
     private(set) var parts: [WorkbenchPart] = []
     private(set) var wires: [WorkbenchWire] = []
+    private(set) var netLabels: [WorkbenchNetLabel] = []
     private(set) var illuminatedLEDs: Set<Int> = []
     private(set) var readings: [WorkbenchTerminal: LogicState] = [:]
     private(set) var isStable = true
@@ -440,6 +455,7 @@ final class Workbench {
 
     func isTerminalConnected(_ terminal: WorkbenchTerminal) -> Bool {
         wires.contains { $0.first == terminal || $0.second == terminal }
+            || netLabels.contains { $0.terminal == terminal }
     }
 
     func showsOpenPinMarker(_ terminal: WorkbenchTerminal, explicitNoConnect: Bool = false) -> Bool {
@@ -453,7 +469,11 @@ final class Workbench {
         set { chosenWireColours[componentAppearance] = newValue }
     }
     var wiringEnabled = true
-    private(set) var selectedTerminal: WorkbenchTerminal?
+    private(set) var wireStart: WireTarget?
+    var selectedTerminal: WorkbenchTerminal? {
+        if case .terminal(let terminal) = wireStart { return terminal }
+        return nil
+    }
     private(set) var selectedWireID: Int?
     private(set) var pendingBends: [CGPoint] = []
     private var engine = SimulationEngine()
@@ -609,6 +629,7 @@ final class Workbench {
         let powerMode: PowerMode
         let componentAppearance: ComponentAppearance
         let wires: [WorkbenchWire]
+        let netLabels: [WorkbenchNetLabel]
         let junctions: [Int: CGPoint]
         let schematicMarks: [SchematicMark]
         let positions: [Int: CGPoint]
@@ -640,7 +661,7 @@ final class Workbench {
                  guard let source = part.component as? WorkbenchSwitch else { return nil }
                  return (source, source.isOn)
              },
-             parts: parts, powerMode: powerMode, componentAppearance: componentAppearance, wires: wires, junctions: junctions, schematicMarks: schematicMarks, positions: positions, rotations: rotations,
+             parts: parts, powerMode: powerMode, componentAppearance: componentAppearance, wires: wires, netLabels: netLabels, junctions: junctions, schematicMarks: schematicMarks, positions: positions, rotations: rotations,
              clockFrequencies: clockFrequencies, ledColours: ledColours,
              resistances: parts.compactMap { part in
                  guard let resistor = part.component as? Resistor else { return nil }
@@ -658,8 +679,9 @@ final class Workbench {
     }
 
     @discardableResult
-    private func recordEdit(presentationOnly: Bool = false) -> Bool {
+    private func recordEdit(presentationOnly: Bool = false, completingWire: Bool = false) -> Bool {
         guard presentationOnly || prepareSimulationEdit() else { return false }
+        if !presentationOnly, !completingWire, case .segment = wireStart { cancelWire() }
         pendingPlacementID = nil
         undoHistory.append(HistoryEntry(edit: currentEdit, presentationOnly: presentationOnly))
         if undoHistory.count > 100 { undoHistory.removeFirst() }
@@ -687,6 +709,7 @@ final class Workbench {
             // Preserve live simulation and scope acquisition for cosmetic edits.
             revision = entry.edit.revision
             document = entry.edit.document
+            if componentAppearance != entry.edit.componentAppearance, case .segment = wireStart { cancelWire() }
             componentAppearance = entry.edit.componentAppearance
             wires = entry.edit.wires
         } else {
@@ -708,6 +731,7 @@ final class Workbench {
         scopeProbes = edit.scopeProbes
         parts = edit.parts
         wires = edit.wires
+        netLabels = edit.netLabels
         junctions = edit.junctions
         schematicMarks = edit.schematicMarks
         positions = edit.positions
@@ -728,6 +752,7 @@ final class Workbench {
     func setComponentAppearance(_ appearance: ComponentAppearance) {
         guard appearance != componentAppearance else { return }
         recordEdit(presentationOnly: true)
+        if case .segment = wireStart { cancelWire() }
         componentAppearance = appearance
     }
 
@@ -759,7 +784,12 @@ final class Workbench {
         case segment(WireSplit)
     }
 
-    fileprivate struct WireSplit: Equatable {
+    enum WireTarget: Equatable {
+        case terminal(WorkbenchTerminal)
+        case segment(WireSplit)
+    }
+
+    struct WireSplit: Equatable {
         let id: Int
         let point: CGPoint
         let before: [CGPoint]
@@ -971,7 +1001,7 @@ final class Workbench {
             }
             for (wire, points) in routes {
                 guard let targetNet = circuitNet(at: wire.first), !existingNets.contains(ObjectIdentifier(targetNet)) else { continue }
-                for split in Self.placementSplits(wire.id, points: points, near: proposed, tolerance: tolerance) {
+                for split in Self.wireSplits(wire.id, points: points, near: proposed, tolerance: tolerance) {
                     guard !locations.values.contains(where: { close($0, split.point) }),
                           let offset = alignedOffset(from: pin, to: split.point, near: proposed) else { continue }
                     matches.append(.init(source: source, target: .segment(split), point: split.point, offset: offset))
@@ -1017,8 +1047,8 @@ final class Workbench {
             || (a.y == b.y && abs(point.y - a.y) < 0.001 && (min(a.x, b.x)...max(a.x, b.x)).contains(point.x))
     }
 
-    private static func placementSplits(_ id: Int, points: [CGPoint], near proposed: CGPoint,
-                                        tolerance: CGFloat) -> [WireSplit] {
+    private static func wireSplits(_ id: Int, points: [CGPoint], near proposed: CGPoint,
+                                   tolerance: CGFloat, gridOnly: Bool = false) -> [WireSplit] {
         let legs = Array(zip(points, points.dropFirst()))
         let lengths = legs.map { hypot($0.1.x - $0.0.x, $0.1.y - $0.0.y) }
         let total = lengths.reduce(0, +)
@@ -1034,10 +1064,12 @@ final class Workbench {
             let horizontal = a.y == b.y
             let fixed = horizontal ? a.y : a.x
             let moving = horizontal ? proposed.x : proposed.y
-            guard abs(fixed - (horizontal ? proposed.y : proposed.x)) <= tolerance else { continue }
+            guard abs(fixed - (horizontal ? proposed.y : proposed.x)) <= tolerance,
+                  !gridOnly || fixed == (fixed / grid).rounded() * grid else { continue }
+            let along = gridOnly ? max(tolerance, grid / 2) : tolerance
             let u = horizontal ? a.x : a.y, v = horizontal ? b.x : b.y
-            let lower = ceil(max(min(u, v), moving - tolerance) / grid) * grid
-            let upper = floor(min(max(u, v), moving + tolerance) / grid) * grid
+            let lower = ceil(max(min(u, v), moving - along) / grid) * grid
+            let upper = floor(min(max(u, v), moving + along) / grid) * grid
             guard lower <= upper else { continue }
             for coordinate in stride(from: lower, through: upper, by: grid) {
                 let point = horizontal ? CGPoint(x: coordinate, y: fixed) : CGPoint(x: fixed, y: coordinate)
@@ -1267,6 +1299,10 @@ final class Workbench {
             if endpoint.isJunction { return junctionIDs[endpoint.pinNumber].map(WorkbenchTerminal.junction) }
             return partIDs[endpoint.partID].map { WorkbenchTerminal(partID: $0, pinNumber: endpoint.pinNumber) }
         }
+        for label in archive.netLabels ?? [] {
+            guard let terminal = remap(label.terminal) else { continue }
+            netLabels.append(WorkbenchNetLabel(id: UUID(), name: label.name, terminal: terminal))
+        }
         for wire in copied.wires {
             guard let first = remap(wire.first), let second = remap(wire.second) else { continue }
             wires.append(WorkbenchWire(id: nextWireID, first: first, second: second,
@@ -1324,11 +1360,16 @@ final class Workbench {
         settle()
     }
 
+    private func hasConnections(to partID: Int) -> Bool {
+        wires.contains { $0.first.partID == partID || $0.second.partID == partID }
+            || netLabels.contains { $0.terminal.partID == partID }
+    }
+
     func canSetSwitchDesignation(_ designation: SwitchDesignation, for id: Int) -> Bool {
         guard let part = parts.first(where: { $0.id == id }),
               let contact = part.component as? MechanicalSwitch else { return false }
         return contact.designation == designation || (part.importedSymbol == nil &&
-            !wires.contains { $0.first.partID == id || $0.second.partID == id })
+            !hasConnections(to: id))
     }
 
     func setSwitchDesignation(_ designation: SwitchDesignation, for id: Int) {
@@ -1400,7 +1441,7 @@ final class Workbench {
               let transistor = part.component as? Transistor else { return false }
         if designation.definition.preservesConnections(of: transistor.definition) { return true }
         // Imported graphics use the original symbol's pin offsets.
-        return part.importedSymbol == nil && !wires.contains { $0.first.partID == id || $0.second.partID == id }
+        return part.importedSymbol == nil && !hasConnections(to: id)
     }
 
     func setTransistorDesignation(_ designation: TransistorDesignation, for id: Int) {
@@ -1512,42 +1553,141 @@ final class Workbench {
     }
 
     func select(_ terminal: WorkbenchTerminal) {
-        guard wiringEnabled else { return }
-        selectedWireID = nil
-        guard let first = selectedTerminal else {
-            selectedTerminal = terminal
-            return
-        }
-
-        let bends = pendingBends
-        guard first != terminal, !wires.contains(where: {
-            ($0.first == first && $0.second == terminal) ||
-            ($0.first == terminal && $0.second == first)
-        }) else {
-            cancelWire()
-            return
-        }
-
-        guard recordEdit() else { return }
-        cancelWire()
-        wires.append(WorkbenchWire(id: nextWireID, first: first, second: terminal, bends: bends, colour: newWireColour))
-        nextWireID += 1
-        rebuildNets()
+        selectWireTarget(.terminal(terminal))
     }
 
     func joinWire(_ id: Int, at point: CGPoint, before: [CGPoint], after: [CGPoint], splitFraction: Double = 0.5) {
-        guard let source = selectedTerminal, let index = wires.firstIndex(where: { $0.id == id }) else { return }
-        let target = wires[index]
-        guard source != target.first, source != target.second else { return }
-        guard recordEdit() else { return }
-        let split = WireSplit(id: id, point: point, before: before, after: after, fraction: splitFraction)
-        let endpoint = splitWire(at: index, split: split,
-                                 route: target.sourceRoute == .pinAttachment ? nil : target.sourceRoute)
-        wires.append(WorkbenchWire(id: nextWireID, first: source, second: endpoint,
-                                   bends: pendingBends, colour: newWireColour))
+        guard wireStart != nil else { return }
+        selectWireTarget(.segment(WireSplit(id: id, point: point, before: before, after: after,
+                                            fraction: splitFraction)))
+    }
+
+    func selectWireTarget(_ target: WireTarget) {
+        guard wiringEnabled, canUseWireTarget(target) else { return }
+        selectedWireID = nil
+        guard let source = wireStart else {
+            wireStart = target
+            return
+        }
+        guard source != target else { cancelWire(); return }
+        guard canUseWireTarget(source) else { cancelWire(); return }
+        if case .terminal(let first) = source, case .terminal(let second) = target,
+           wires.contains(where: {
+               ($0.first == first && $0.second == second) || ($0.first == second && $0.second == first)
+           }) {
+            cancelWire()
+            return
+        }
+        let bends = pendingBends
+        guard recordEdit(completingWire: true) else { return }
+
+        func materialize(_ target: WireTarget) -> WorkbenchTerminal {
+            switch target {
+            case .terminal(let terminal): return terminal
+            case .segment(let split):
+                // Both targets were validated before recording the edit. A split retains the original wire ID.
+                let index = wires.firstIndex { $0.id == split.id }!
+                return splitWire(at: index, split: split, route: .straight)
+            }
+        }
+
+        let first: WorkbenchTerminal
+        let second: WorkbenchTerminal
+        if case .segment(let a) = source, case .segment(let b) = target, a.id == b.id {
+            // Split the farther point first so the original wire ID still contains the nearer point.
+            let (low, high) = a.fraction < b.fraction ? (a, b) : (b, a)
+            let far = materialize(.segment(high))
+            let between = high.before.dropFirst(low.before.count).drop(while: { $0 == low.point })
+            let near = materialize(.segment(WireSplit(id: low.id, point: low.point, before: low.before,
+                                                      after: Array(between), fraction: low.fraction / high.fraction)))
+            (first, second) = a.fraction < b.fraction ? (near, far) : (far, near)
+        } else {
+            first = materialize(source)
+            second = materialize(target)
+        }
+        wires.append(WorkbenchWire(id: nextWireID, first: first, second: second,
+                                   bends: bends, colour: newWireColour))
         nextWireID += 1
         cancelWire()
         rebuildNets()
+    }
+
+    @discardableResult
+    func placeNetLabel(_ name: String, at target: WireTarget, moving id: UUID? = nil) -> Bool {
+        guard let name = WorkbenchNetLabel.normalizedName(name), canUseWireTarget(target) else { return false }
+        let index = id.flatMap { id in netLabels.firstIndex { $0.id == id } }
+        if id != nil && index == nil { return false }
+        if let index, case .terminal(let terminal) = target,
+           netLabels[index].terminal == terminal && netLabels[index].name == name { return true }
+        guard recordEdit() else { return false }
+        cancelWire()
+        let terminal: WorkbenchTerminal
+        switch target {
+        case .terminal(let endpoint):
+            terminal = endpoint
+        case .segment(let split):
+            let wireIndex = wires.firstIndex { $0.id == split.id }!
+            terminal = splitWire(at: wireIndex, split: split, route: .straight)
+        }
+        if let index {
+            netLabels[index].terminal = terminal
+            netLabels[index].name = name
+        } else {
+            netLabels.append(WorkbenchNetLabel(id: UUID(), name: name, terminal: terminal))
+        }
+        rebuildNets()
+        return true
+    }
+
+    @discardableResult
+    func renameNetLabel(_ id: UUID, to name: String) -> Bool {
+        guard let label = netLabels.first(where: { $0.id == id }) else { return false }
+        return placeNetLabel(name, at: .terminal(label.terminal), moving: id)
+    }
+
+    func removeNetLabel(_ id: UUID) {
+        guard let index = netLabels.firstIndex(where: { $0.id == id }), recordEdit() else { return }
+        netLabels.remove(at: index)
+        rebuildNets()
+    }
+
+    private func canUseWireTarget(_ target: WireTarget) -> Bool {
+        switch target {
+        case .terminal(let terminal):
+            return terminal.isJunction ? junctions[terminal.pinNumber] != nil
+                : parts.contains { $0.id == terminal.partID && $0.pins[terminal.pinNumber] != nil }
+        case .segment(let split):
+            return split.fraction > 0 && split.fraction < 1 && wires.contains { $0.id == split.id }
+        }
+    }
+
+    static func wireTarget(near point: CGPoint, radius: CGFloat,
+                           routes: [(wire: WorkbenchWire, points: [CGPoint])],
+                           junctions: [Int: CGPoint]) -> WireTarget? {
+        let junctionHits = junctions.filter { hypot($0.value.x - point.x, $0.value.y - point.y) <= radius }
+        if !junctionHits.isEmpty {
+            guard junctionHits.count == 1, let id = junctionHits.keys.first else { return nil }
+            return .terminal(.junction(id))
+        }
+
+        let candidates = routes.flatMap { wire, points in
+            wireSplits(wire.id, points: points, near: point, tolerance: radius, gridOnly: true)
+        }
+        func distance(_ split: WireSplit) -> CGFloat { hypot(split.point.x - point.x, split.point.y - point.y) }
+        guard let nearest = candidates.min(by: {
+            let first = distance($0), second = distance($1)
+            if first != second { return first < second }
+            if $0.point.x != $1.point.x { return $0.point.x < $1.point.x }
+            return $0.point.y < $1.point.y
+        }), !candidates.contains(where: {
+            $0 != nearest && abs(distance($0) - distance(nearest)) < 0.001
+                && ($0.id != nearest.id || $0.point == nearest.point)
+        }), !routes.contains(where: { wire, points in
+            wire.id != nearest.id && zip(points, points.dropFirst()).contains {
+                routeSegment($0, $1, contains: nearest.point)
+            }
+        }) else { return nil }
+        return .segment(nearest)
     }
 
     private func splitWire(at index: Int, split: WireSplit, route: WorkbenchWire.SourceRoute?) -> WorkbenchTerminal {
@@ -1574,13 +1714,13 @@ final class Workbench {
     }
 
     func addBend(at point: CGPoint) {
-        guard selectedTerminal != nil else { return }
+        guard wireStart != nil else { return }
         let snapped = WorkbenchWire.snap(point)
         if pendingBends.last != snapped { pendingBends.append(snapped) }
     }
 
     func cancelWire() {
-        selectedTerminal = nil
+        wireStart = nil
         pendingBends.removeAll()
     }
 
@@ -1646,6 +1786,7 @@ final class Workbench {
         if let selectedTerminal, ids.contains(selectedTerminal.partID) {
             cancelWire()
         }
+        netLabels.removeAll { ids.contains($0.terminal.partID) }
         parts.removeAll { ids.contains($0.id) }
         rebuildNets()
     }
@@ -1677,6 +1818,7 @@ final class Workbench {
     private func pruneJunctions() {
         let used = Set(wires.flatMap { [$0.first, $0.second] })
         junctions = junctions.filter { used.contains(.junction($0.key)) }
+        netLabels.removeAll { $0.terminal.isJunction && !used.contains($0.terminal) }
         if let selectedTerminal, selectedTerminal.isJunction, !used.contains(selectedTerminal) {
             cancelWire()
         }
@@ -1698,6 +1840,7 @@ final class Workbench {
         selectedWireID = nil
         parts.removeAll()
         wires.removeAll()
+        netLabels.removeAll()
         junctions.removeAll()
         schematicMarks.removeAll()
         nextPartID = 1
@@ -1975,7 +2118,7 @@ final class Workbench {
         guard recordEdit() else { throw PendingSimulationEdit() }
         startDocument(at: url, clean: true)
         restore(Edit(revision: revision, document: document, switches: [], parts: loaded.parts, powerMode: archive.savedPowerMode,
-                     componentAppearance: archive.savedComponentAppearance, wires: loaded.wires, junctions: archive.junctions,
+                     componentAppearance: archive.savedComponentAppearance, wires: loaded.wires, netLabels: archive.netLabels ?? [], junctions: archive.junctions,
                      schematicMarks: archive.schematicMarks ?? [],
                      positions: loaded.positions, rotations: loaded.rotations,
                      clockFrequencies: loaded.frequencies, ledColours: loaded.colours, resistances: [], capacitances: [], encoderIntervals: [],
@@ -2001,6 +2144,7 @@ final class Workbench {
         restore(Edit(revision: revision, document: document, switches: [], parts: (append ? parts : []) + imported.parts,
                      powerMode: append ? powerMode : .explicit, componentAppearance: componentAppearance,
                      wires: (append ? wires : []) + imported.wires,
+                     netLabels: append ? netLabels : [],
                      junctions: (append ? junctions : [:]).merging(imported.junctions) { _, incoming in incoming },
                      schematicMarks: (append ? schematicMarks : []) + imported.schematicMarks,
                      positions: (append ? positions : [:]).merging(imported.positions) { _, incoming in incoming },
@@ -2048,10 +2192,10 @@ final class Workbench {
 
         updateImplicitGatePower()
 
-        // Connected wire endpoints share a single electrical net.
+        // Geometric crossings are irrelevant. Only endpoints and explicit label names join nets.
         var groups: [Set<WorkbenchTerminal>] = []
-        for wire in wires {
-            var terminals: Set<WorkbenchTerminal> = [wire.first, wire.second]
+        func join(_ endpoints: Set<WorkbenchTerminal>) {
+            var terminals = endpoints
             groups.removeAll { group in
                 guard !group.isDisjoint(with: terminals) else { return false }
                 terminals.formUnion(group)
@@ -2060,7 +2204,16 @@ final class Workbench {
             groups.append(terminals)
         }
 
+        for wire in wires { join([wire.first, wire.second]) }
+        var terminalsByName: [String: Set<WorkbenchTerminal>] = [:]
         var namesByTerminal: [WorkbenchTerminal: Set<String>] = [:]
+        for label in netLabels {
+            terminalsByName[label.name, default: []].insert(label.terminal)
+            namesByTerminal[label.terminal, default: []].insert(label.name)
+        }
+        for name in terminalsByName.keys.sorted() {
+            if let terminals = terminalsByName[name] { join(terminals) }
+        }
         for wire in wires {
             if let name = wire.netName { namesByTerminal[wire.first, default: []].insert(name) }
         }
