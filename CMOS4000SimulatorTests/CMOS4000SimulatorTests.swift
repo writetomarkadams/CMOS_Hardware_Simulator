@@ -1489,7 +1489,11 @@ struct PackagePowerTests {
             #expect(restored.parts[0].component === restored.parts[1].component)
             #expect(restored.powerStates[gate.id] == .powered)
             restored.removePart(power.id)
-            #expect(restored.powerStates[gate.id] == .disconnected)
+            let withoutPowerUnit: ChipPowerState = switch kind {
+            case .jk, .dualBCD, .dualBinary: .disconnected
+            default: .powered
+            }
+            #expect(restored.powerStates[gate.id] == withoutPowerUnit)
             restored.undo()
             #expect(restored.powerStates[gate.id] == .powered)
         }

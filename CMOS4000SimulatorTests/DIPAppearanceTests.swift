@@ -151,7 +151,7 @@ struct DIPAppearanceTests {
             3: CGPoint(x: 20, y: 90), 6: CGPoint(x: 160, y: 90),
             4: CGPoint(x: 20, y: 110), 5: CGPoint(x: 160, y: 110),
         ])
-        #expect(DIPPackage(part: bench.parts[2]) == nil)
+        #expect(DIPPackage(part: bench.parts[2])?.gateMarking == "OR")
         #expect(DIPPackage(part: bench.parts[3]) == nil)
 
         for row in 1...7 {
@@ -204,7 +204,11 @@ struct DIPAppearanceTests {
 
         let gateParts = Array(bench.parts.dropFirst())
         #expect(gateParts.map { $0.pins.keys.sorted() } == gatePins)
-        #expect(gateParts.allSatisfy { DIPPackage(part: $0) == nil })
+        for (gate, numbers) in zip(gateParts, gatePins) {
+            let gatePackage = try #require(DIPPackage(part: gate))
+            #expect(gatePackage.gateMarking == "NAND")
+            #expect(gatePackage.endpoints.keys.sorted() == numbers)
+        }
         let position = CGPoint(x: 30, y: 50)
         for turns in 0...3 {
             let schematic = SchematicPartGeometry(part: part, turns: turns)
@@ -253,7 +257,11 @@ struct DIPAppearanceTests {
 
         let gateParts = Array(bench.parts.dropFirst())
         #expect(gateParts.map { $0.pins.keys.sorted() } == gatePins)
-        #expect(gateParts.allSatisfy { DIPPackage(part: $0) == nil })
+        for (gate, numbers) in zip(gateParts, gatePins) {
+            let gatePackage = try #require(DIPPackage(part: gate))
+            #expect(gatePackage.gateMarking == "AND")
+            #expect(gatePackage.endpoints.keys.sorted() == numbers)
+        }
         let position = CGPoint(x: 30, y: 50)
         for turns in 0...3 {
             let schematic = SchematicPartGeometry(part: part, turns: turns)
@@ -882,7 +890,9 @@ struct DIPAppearanceTests {
         let first = try #require(bench.parts.first)
         bench.addUnit(MultiUnitChip.xor.powerUnit, kind: .xor, to: 1)
         #expect(bench.parts.map(\.reference) == ["U1A", "U1B", "U1C", "U1D", "U1E"])
-        #expect(bench.parts.allSatisfy { $0.component === first.component && DIPPackage(part: $0) == nil })
+        #expect(bench.parts.allSatisfy { $0.component === first.component })
+        #expect(bench.parts.dropLast().allSatisfy { DIPPackage(part: $0)?.gateMarking == "XOR" })
+        #expect(DIPPackage(part: try #require(bench.parts.last)) == nil)
         bench.setPowerMode(.explicit)
         bench.add("VDD", component: WorkbenchPower(.fiveVolts))
         bench.add("GND", component: WorkbenchPower(.ground))
@@ -908,18 +918,17 @@ struct DIPAppearanceTests {
         }
     }
 
-    @Test func existingMultiUnitChipsRetainSchematicGeometryInPhysicalMode() throws {
+    @Test(arguments: [MultiUnitChip.jk, .dualBCD, .dualBinary])
+    func nonGateUnitsRetainSchematicGeometryInPhysicalMode(kind: MultiUnitChip) throws {
         let bench = Workbench()
-        for kind in MultiUnitChip.allCases where kind != .xor {
-            bench.addNextUnit(for: kind)
-            let part = try #require(bench.parts.last)
-            let schematic = SchematicPartGeometry(part: part, turns: 0)
-            let physical = SchematicPartGeometry(part: part, turns: 0, appearance: .physicalDIP)
-            #expect(part.reference?.hasSuffix("A") == true)
-            #expect(schematic.packageLayout == nil && physical.packageLayout == nil)
-            #expect(DIPPackage(part: part) == nil)
-            #expect(schematic.pins == physical.pins)
-        }
+        bench.addNextUnit(for: kind)
+        let part = try #require(bench.parts.last)
+        let schematic = SchematicPartGeometry(part: part, turns: 0)
+        let physical = SchematicPartGeometry(part: part, turns: 0, appearance: .physicalDIP)
+        #expect(part.reference?.hasSuffix("A") == true)
+        #expect(schematic.packageLayout == nil && physical.packageLayout == nil)
+        #expect(DIPPackage(part: part) == nil)
+        #expect(schematic.pins == physical.pins)
     }
 
     @Test func xorUsesEachPhysicalGatePair() {

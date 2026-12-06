@@ -102,6 +102,14 @@ final class SimulationEngine {
     private(set) var components: [any LogicComponent] = []
     private(set) var nets: [Net] = []
     var automaticallyPowerChips = false
+    var implicitlyPoweredGates: Set<ObjectIdentifier> = []
+
+    func effectivePowerState(of chip: any PoweredChip) -> ChipPowerState {
+        if automaticallyPowerChips || implicitlyPoweredGates.contains(ObjectIdentifier(chip)) {
+            return .powered
+        }
+        return chip.powerState
+    }
     var onEvaluationPass: (() -> Void)?
     private var unpoweredChips: Set<ObjectIdentifier> = []
     // Carry the shadow power epoch across rebuilds without changing legacy
@@ -195,7 +203,7 @@ final class SimulationEngine {
             for component in components where !modeled.contains(ObjectIdentifier(component)) {
                 let id = ObjectIdentifier(component)
                 let wasAlreadyUnpowered = !inheritedUnpoweredChips.isEmpty && inheritedUnpoweredChips.remove(id) != nil
-                if let chip = component as? any PoweredChip, !automaticallyPowerChips, chip.powerState != .powered {
+                if let chip = component as? any PoweredChip, effectivePowerState(of: chip) != .powered {
                     if unpoweredChips.insert(id).inserted {
                         if !wasAlreadyUnpowered {
                             for pin in chip.pins.values where pin.tracksClockProvenance {

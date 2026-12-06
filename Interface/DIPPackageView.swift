@@ -16,11 +16,35 @@ struct DIPPackage {
     let analogSwitchKind: AnalogSwitchKind?
     let displayDriverKind: SevenSegmentDriverKind?
     let isCD4518: Bool
+    let gateMarking: String?
 
     init?(part: WorkbenchPart) {
-        // An imported drawing or an individual schematic unit does not own a
-        // complete package at this placement. Keep its existing geometry.
-        guard part.importedSymbol == nil, part.unitPlacement == nil else { return nil }
+        guard part.importedSymbol == nil else { return nil }
+        gateMarking = part.unitPlacement?.kind.gateMarking
+        if let placement = part.unitPlacement {
+            guard gateMarking != nil, !placement.isPowerUnit else { return nil }
+            let pins = part.pins.values.sorted { $0.number < $1.number }
+            let inputs = pins.filter { $0.direction == .input }
+            let outputs = pins.filter { $0.direction == .output }
+            guard !inputs.isEmpty, outputs.count == 1, pins.count == inputs.count + 1 else { return nil }
+
+            let step = WorkbenchWire.gridSpacing
+            let middleRow = CGFloat(inputs.count + 2) * step
+            size = CGSize(width: 14 * step, height: max(8 * step, 2 * middleRow))
+            body = CGRect(x: 3 * step, y: 0.5 * step, width: 8 * step,
+                          height: size.height - step)
+            endpoints = Dictionary(uniqueKeysWithValues:
+                inputs.enumerated().map { index, pin in
+                    (pin.number, CGPoint(x: step, y: CGFloat(3 + 2 * index) * step))
+                } + [(outputs[0].number, CGPoint(x: 13 * step, y: middleRow))]
+            )
+            self.pins = pins
+            usesCD4070Artwork = false
+            analogSwitchKind = nil
+            displayDriverKind = nil
+            isCD4518 = false
+            return
+        }
         analogSwitchKind = (part.component as? AnalogSwitch)?.kind
         displayDriverKind = (part.component as? SevenSegmentDriver)?.kind
         isCD4518 = (part.component as? DualCounter)?.kind == .bcd
@@ -54,7 +78,10 @@ struct DIPPackage {
         })
     }
 
-    func isLeft(_ number: Int) -> Bool { number <= pins.count / 2 }
+    func isLeft(_ number: Int) -> Bool {
+        if gateMarking != nil { return endpoints[number]?.x == WorkbenchWire.gridSpacing }
+        return number <= pins.count / 2
+    }
 }
 
 struct DIPPackageView: View {
@@ -92,6 +119,10 @@ struct DIPPackageView: View {
     }
 
     private func drawPackage(in context: GraphicsContext) {
+        if let marking = package.gateMarking, let placement = part.unitPlacement {
+            drawGate(marking, chipType: placement.kind.partName, in: context)
+            return
+        }
         let body = package.body
         let usesCD4070Artwork = package.usesCD4070Artwork
         let isCD4510 = part.component is CD4510
@@ -156,16 +187,7 @@ struct DIPPackageView: View {
             let tabHeight: CGFloat = usesCompactTabs ? 12 : (usesDIP16Artwork ? 16 : 15)
             let tab = CGRect(x: left ? point.x : edge, y: point.y - tabHeight / 2,
                              width: abs(edge - point.x), height: tabHeight)
-            let colour: Color = switch pin.direction {
-            case .noConnect: .gray
-            case .input: Color(red: 0.68, green: 0.92, blue: 0.48)
-            case .output: Color(red: 0.59, green: 0.84, blue: 0.96)
-            case .power: Color(red: 1, green: 0.45, blue: 0.38)
-            case .bidirectional: .purple
-            }
-            let face = Path(roundedRect: tab, cornerRadius: 3)
-            context.fill(face, with: .color(colour))
-            context.stroke(face, with: .color(.black), lineWidth: 1.8)
+            drawTab(tab, direction: pin.direction, in: context)
             if usesDIP16Artwork || !usesCD4070Artwork {
                 let lead = Path { path in
                     path.move(to: CGPoint(x: edge, y: point.y))
@@ -189,6 +211,48 @@ struct DIPPackageView: View {
                 context.stroke(bar, with: .color(.black), lineWidth: 1)
             }
         }
+    }
+
+    private func drawGate(_ marking: String, chipType: String, in context: GraphicsContext) {
+        let body = package.body
+        let outline = Path(roundedRect: body, cornerRadius: 4)
+        if isSelected { context.stroke(outline, with: .color(.accentColor), lineWidth: 6) }
+        context.fill(outline, with: .color(Color(red: 1, green: 0.96, blue: 0.86)))
+        context.stroke(outline, with: .color(.black), lineWidth: 2)
+
+        context.draw(Text(marking).font(.system(size: 10, weight: .bold)).foregroundStyle(Color.black),
+                     at: CGPoint(x: body.midX, y: body.minY + 10))
+        context.draw(Text(chipType).font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(Color.black), at: CGPoint(x: body.midX, y: body.maxY - 18))
+        if let reference = part.reference {
+            context.draw(Text(reference).font(.system(size: 8, weight: .medium)).foregroundStyle(Color.black),
+                         at: CGPoint(x: body.midX, y: body.maxY - 7))
+        }
+
+        for pin in package.pins {
+            let point = package.endpoints[pin.number]!
+            let left = package.isLeft(pin.number)
+            let edge = left ? body.minX : body.maxX
+            let tab = CGRect(x: min(edge, point.x), y: point.y - 6, width: abs(edge - point.x), height: 12)
+            drawTab(tab, direction: pin.direction, in: context)
+            context.draw(Text(String(pin.number)).font(.system(size: 9, weight: .bold)).foregroundStyle(Color.black),
+                         at: CGPoint(x: tab.midX, y: point.y))
+            context.draw(Text(pin.name).font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.black),
+                         at: CGPoint(x: edge + (left ? 5 : -5), y: point.y), anchor: left ? .leading : .trailing)
+        }
+    }
+
+    private func drawTab(_ tab: CGRect, direction: PinDirection, in context: GraphicsContext) {
+        let colour: Color = switch direction {
+        case .noConnect: .gray
+        case .input: Color(red: 0.68, green: 0.92, blue: 0.48)
+        case .output: Color(red: 0.59, green: 0.84, blue: 0.96)
+        case .power: Color(red: 1, green: 0.45, blue: 0.38)
+        case .bidirectional: .purple
+        }
+        let face = Path(roundedRect: tab, cornerRadius: 3)
+        context.fill(face, with: .color(colour))
+        context.stroke(face, with: .color(.black), lineWidth: 1.8)
     }
 
     private func pinLabel(_ pin: Pin) -> Text {

@@ -37,6 +37,19 @@ enum MultiUnitChip: String, CaseIterable, Identifiable, Codable {
     var is74HC: Bool { rawValue.hasPrefix("74HC") }
     var partName: String { is74HC ? rawValue : "CD\(rawValue)" }
 
+    var gateMarking: String? {
+        switch self {
+        case .and, .hc08: "AND"
+        case .nand, .hc00: "NAND"
+        case .or, .hc32: "OR"
+        case .hc02: "NOR"
+        case .xor, .hc86: "XOR"
+        case .hc04: "NOT"
+        case .inverter, .hc14: "SCHMITT NOT"
+        case .jk, .dualBCD, .dualBinary: nil
+        }
+    }
+
     var unitName: String {
         switch self {
         case .and, .hc08: "AND Gate"
@@ -1494,6 +1507,7 @@ final class Workbench {
         if !engine.components.contains(where: { $0 === component }) {
             engine.addComponent(component)
         }
+        updateImplicitGatePower()
         settle()
     }
 
@@ -2032,6 +2046,8 @@ final class Workbench {
             }
         }
 
+        updateImplicitGatePower()
+
         // Connected wire endpoints share a single electrical net.
         var groups: [Set<WorkbenchTerminal>] = []
         for wire in wires {
@@ -2179,6 +2195,22 @@ final class Workbench {
         refreshScope()
     }
 
+    private func updateImplicitGatePower() {
+        var gates = Set<ObjectIdentifier>()
+        var packagesWithPower = Set<ObjectIdentifier>()
+        for part in parts {
+            let id = ObjectIdentifier(part.component)
+            if let placement = part.unitPlacement, placement.kind.gateMarking != nil, !placement.isPowerUnit {
+                gates.insert(id)
+            } else {
+                packagesWithPower.insert(id)
+            }
+        }
+        // A placed power unit (or full package) exposes supply pins. Keep its
+        // normal explicit rail checks, including for already-wired archives.
+        engine.implicitlyPoweredGates = gates.subtracting(packagesWithPower)
+    }
+
     private func publishReadings() {
         let issues = Dictionary(uniqueKeysWithValues: parts.compactMap { part -> (Int, String)? in
             let issue = (part.component as? any TimingDiagnosing)?.timingIssue
@@ -2188,7 +2220,7 @@ final class Workbench {
         if issues != timingIssues { timingIssues = issues }
         let power = Dictionary(uniqueKeysWithValues: parts.compactMap { part -> (Int, ChipPowerState)? in
             guard let chip = part.component as? any PoweredChip else { return nil }
-            return (part.id, powerMode == .automatic ? .powered : chip.powerState)
+            return (part.id, engine.effectivePowerState(of: chip))
         })
         if power != powerStates { powerStates = power }
         let connectedPins = Set(engine.nets.flatMap { $0.pins.map(ObjectIdentifier.init) })
