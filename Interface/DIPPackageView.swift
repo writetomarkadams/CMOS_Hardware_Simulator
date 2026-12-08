@@ -179,6 +179,11 @@ struct DIPPackageView: View {
                     : isCD4017 ? "CD4017" : isCD4510 ? "CD4510" : isCD4516 ? "CD4516" : part.name)
         context.draw(Text(marking).font(.system(size: isCD4510 || usesCompactTabs ? 12 : 11, weight: .bold)).foregroundStyle(Color.black),
                      at: CGPoint(x: body.midX, y: body.minY + (usesCD4070Artwork ? 21 : 19)))
+        if let reference = part.reference {
+            // Centre the second line between the first two pin-label rows.
+            context.draw(Text(reference).font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.black),
+                         at: CGPoint(x: body.midX, y: 6 * WorkbenchWire.gridSpacing))
+        }
 
         for pin in package.pins {
             let point = package.endpoints[pin.number]!
