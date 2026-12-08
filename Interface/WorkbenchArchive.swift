@@ -5,7 +5,7 @@ struct WorkbenchArchive: Codable, FileDocument {
     private enum Component: Codable {
         case hc08
         case hcPackage(HCGatePackage)
-        case oscillatorDIP8, led3mm, cd4070, cd40106, cd4011, cd4027, cd4081, cd4518
+        case oscillatorDIP8, led3mm, cd4070, cd4071b, cd4078b, cd40106, cd4011, cd4027, cd4081, cd4518
         case unit(MultiUnitChip, package: Int, unit: Int)
         case timer555, counter, divider, display, displayMAN72A, transistor, diode, led, pullUp, clock
         case driver(SevenSegmentDriverKind)
@@ -38,6 +38,8 @@ struct WorkbenchArchive: Codable, FileDocument {
             case is CD4027: self = .cd4027
             case let counter as DualCounter where counter.kind == .bcd: self = .cd4518
             case is CD4070: self = .cd4070
+            case is CD4071B: self = .cd4071b
+            case is CD4078B: self = .cd4078b
             case is CD4081: self = .cd4081
             case is SN74HC08: self = .hc08
             case let chip as any HCGateChip: self = .hcPackage(chip.package)
@@ -101,7 +103,8 @@ struct WorkbenchArchive: Codable, FileDocument {
         }
     }
 
-    static var readableContentTypes: [UTType] { [.json] }
+    static var readableContentTypes: [UTType] { [.chipSimWorkbench, .json] }
+    static var writableContentTypes: [UTType] { [.chipSimWorkbench] }
     private let version: Int
     private let powerMode: PowerMode?
     var savedPowerMode: PowerMode { powerMode ?? .explicit }
@@ -198,6 +201,8 @@ struct WorkbenchArchive: Codable, FileDocument {
             case .cd4027: component = CD4027()
             case .cd4518: component = DualCounter(.bcd)
             case .cd4070: component = CD4070()
+            case .cd4071b: component = CD4071B()
+            case .cd4078b: component = CD4078B()
             case .cd4081: component = CD4081()
             case .hc08: component = SN74HC08()
             case .hcPackage(let package): component = package.makeComponent()

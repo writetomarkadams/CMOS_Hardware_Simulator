@@ -38,7 +38,7 @@ struct ComponentLibraryView: View {
         case analogSwitch(AnalogSwitchKind)
         case capacitor(CapacitorKind)
         case pinHeader(PinHeaderKind)
-        case cd4011, cd40106, cd4027, cd4070, cd4081, hc08, cd4518, timer555, counter, rippleCounter, transistor, resistor, diode, logicSwitch, logicInput, clock, oscillatorDIP8, led, led3mm, mechanicalSwitch, rotaryEncoder, oscilloscope
+        case cd4011, cd40106, cd4027, cd4070, cd4071b, cd4078b, cd4081, hc08, cd4518, timer555, counter, rippleCounter, transistor, resistor, diode, logicSwitch, logicInput, clock, oscillatorDIP8, led, led3mm, mechanicalSwitch, rotaryEncoder, oscilloscope
 
         var id: Self { self }
 
@@ -52,6 +52,8 @@ struct ComponentLibraryView: View {
             case .cd4027: "CD4027 Package"
             case .cd4518: "CD4518 Package"
             case .cd4070: "CD4070"
+            case .cd4071b: "CD4071B Package"
+            case .cd4078b: "CD4078B"
             case .cd4081: "CD4081 Package"
             case .hc08: "74HC08 Package"
             case .hcPackage(let package): "\(package.rawValue) Package"
@@ -92,6 +94,8 @@ struct ComponentLibraryView: View {
             case .cd4027: "Two J-K flip-flops and power · Switchable DIP-16"
             case .cd4518: "Two BCD counters and power · Switchable DIP-16"
             case .cd4070: "Four XOR gates and power · Switchable DIP-14"
+            case .cd4071b: "Four OR gates and power · Switchable DIP-14"
+            case .cd4078b: "Eight-input NOR/OR gate · Switchable DIP-14"
             case .hcPackage(let package):
                 "\(MultiUnitChip(package).unitName) units and power · Switchable DIP-14"
             case .cd4081, .hc08: "Four AND gates and power · Switchable DIP-14"
@@ -124,7 +128,7 @@ struct ComponentLibraryView: View {
 
         var icon: String {
             switch self {
-            case .hcPackage, .chip, .chipPower, .cd4011, .cd40106, .cd4027, .cd4070, .cd4081, .hc08, .cd4518, .timer555, .counter, .rippleCounter, .displayDriver, .additionalCounter, .analogSwitch: "cpu"
+            case .hcPackage, .chip, .chipPower, .cd4011, .cd40106, .cd4027, .cd4070, .cd4071b, .cd4078b, .cd4081, .hc08, .cd4518, .timer555, .counter, .rippleCounter, .displayDriver, .additionalCounter, .analogSwitch: "cpu"
             case .transistor: "circle.branch"
             case .pinHeader: "circle.grid.2x2"
             case .capacitor, .resistor, .diode: "point.topleft.down.to.point.bottomright.curvepath"
@@ -162,7 +166,7 @@ struct ComponentLibraryView: View {
         switch family {
         case .cmos4000:
             entries = chipEntries(MultiUnitChip.allCases.filter { !$0.is74HC })
-                + [.cd4011, .cd40106, .cd4027, .cd4070, .cd4081, .cd4518, .counter, .rippleCounter]
+                + [.cd4011, .cd40106, .cd4027, .cd4070, .cd4071b, .cd4078b, .cd4081, .cd4518, .counter, .rippleCounter]
                 + SevenSegmentDriverKind.allCases.map(Entry.displayDriver)
                 + CounterChip.allCases.filter { !$0.isTTL }.map(Entry.additionalCounter)
                 + AnalogSwitchKind.allCases.map(Entry.analogSwitch)
@@ -286,6 +290,10 @@ struct ComponentLibraryView: View {
             bench.add("CD4027", component: CD4027())
         case .cd4070:
             bench.add("CD4070", component: CD4070())
+        case .cd4071b:
+            bench.add("CD4071B", component: CD4071B())
+        case .cd4078b:
+            bench.add("CD4078B", component: CD4078B())
         case .hc08:
             bench.add("74HC08", component: SN74HC08())
         case .hcPackage(let package):

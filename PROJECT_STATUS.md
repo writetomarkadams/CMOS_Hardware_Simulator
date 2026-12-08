@@ -17,6 +17,19 @@ The application opens directly into the Circuit Workbench. Users can place compo
 
 The macOS app includes an AppIcon asset in Debug and Release. The built app keeps the bundle name CMOS4000Simulator.
 
+### CD4078B eight-input NOR/OR gate
+
+- Stage 9C.2 has a placeable CD4078B in the 4000 Series CMOS library. The model follows the Texas Instruments CD4078BE PDIP-14, SCHS059C (September 2003), page 1 functional diagram and output equations and page 3 top-view terminal assignment. A–H are 2/3/4/5/9/10/11/12, K (OR) is 1, J (NOR) is 13, VSS is 7, VDD is 14, and 6/8 are NC. [TI CD4078B datasheet](https://www.ti.com/lit/ds/symlink/cd4078b.pdf)
+- All LOW inputs give OR LOW and NOR HIGH. Any HIGH input gives OR HIGH and NOR LOW. With no HIGH and at least one X or Z input, both outputs are X. Explicit Power requires ChipSim's +5 V and GND rails. Loss or incorrect supply drives X at both outputs, and restoring power recomputes them from the current inputs. Automatic Power evaluates the device with its supply pins open.
+- The schematic shows the two outputs, an inversion bubble on NOR, and the supply pins. Physical DIP shows all fourteen pins. Archives preserve wiring, rotation, and view, and copies get independent gate instances. The digital model uses settled logic levels and has zero modeled propagation delay. TI's 3–18 V recommended supply range, input thresholds, switching times, and loading are hardware specifications outside this model.
+- The native ARM64 Debug build and 50 focused tests across seven suites passed, including all 256 binary combinations, X/Z handling, power recovery, DIP and schematic pin geometry, and archive and duplication checks. Manual acceptance is pending.
+
+### Workbench temporary net highlight
+
+- Right-click a wire and choose **Highlight Net** in Schematic or Physical DIP view. Gold traces the existing Workbench net, including branches, junctions, attached pins, and islands connected by matching net labels. Other wires are subdued. Independent crossings remain separate.
+- **Clear Highlight** or Escape restores normal rendering. During routing, Escape cancels the route first. Highlighting a different wire replaces the trace. Topology edits update the trace while its source wire survives. Removing that wire or restoring a circuit through Open or topology Undo/Redo clears the trace.
+- The highlight is session-only and does not affect the circuit, archive, undo history, or simulation. It follows the Workbench net graph and ends at component pins, including switch terminals. Manual acceptance is pending.
+
 ### Workbench free-space wire termination
 
 - While routing, double-click empty grid to finish at a snapped point marked by a hollow circle. A single click adds a bend after the double-click interval. Escape cancels the route. Clicking a pin, wire segment or junction connects there.
@@ -111,7 +124,7 @@ The macOS app includes an AppIcon asset in Debug and Release. The built app keep
 
 - The macOS edited-window indicator reflects persisted circuit edits, including placement, wiring, component values, input-switch settings, power mode, component appearance and scope probe assignments. Undo and Redo track the last saved revision. Simulation state, scope captures and viewport changes do not mark a circuit edited.
 - Closing a workbench window, quitting, clearing, opening another archive or replacing the circuit from a KiCad preview prompts to Save, Don’t Save or Cancel when the circuit has unsaved edits. Cancelling the prompt or a Save As panel, or failing to write the file, stops the requested action. Quit checks each workbench window.
-- Save writes to the current JSON archive. Untitled circuits open a native Save As panel, and File → Save As… can choose a new destination for a named circuit. Clear starts a clean untitled workbench. A KiCad replacement starts an edited untitled workbench. Adding an import to the current circuit counts as an edit.
+- Save updates the current .chipsim document. Untitled circuits, legacy archives and File → Save As… use a native save panel for .chipsim. Legacy JSON and other previously supported filenames open directly. Save from a legacy archive chooses a separate .chipsim destination and keeps the original. The files use the same JSON schema and version. Finder opens .chipsim via the registered ChipSim Workbench type and the Workbench replacement safeguards. Clear starts a clean untitled workbench. A KiCad replacement starts an edited untitled workbench. Adding an import to the current circuit counts as an edit.
 - On 21 November 2026, all 118 macOS Xcode tests passed. Native checks covered window close via ⌘W, quit with multiple workbench windows, Save As cancellation, save before clear, reopening the saved archive, and cancelling or confirming a KiCad replacement.
 
 ### Workbench GUI checkpoint (2 December 2026)

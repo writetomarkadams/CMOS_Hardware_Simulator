@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A00100000000000000000001 /* CMOS4000SimulatorApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00200000000000000000001 /* CMOS4000SimulatorApp.swift */; };
 		A00100000000000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00200000000000000000003 /* Assets.xcassets */; };
+		A00100000000000000000003 /* ChipSimDocument.icns in Resources */ = {isa = PBXBuildFile; fileRef = A00200000000000000000004 /* ChipSimDocument.icns */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -26,6 +27,7 @@
 		A00200000000000000000001 /* CMOS4000SimulatorApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CMOS4000SimulatorApp.swift; sourceTree = "<group>"; };
 		A00200000000000000000002 /* CMOS4000Simulator.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CMOS4000Simulator.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00200000000000000000003 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A00200000000000000000004 /* ChipSimDocument.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = ChipSimDocument.icns; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -74,6 +76,7 @@
 			children = (
 				A00200000000000000000001 /* CMOS4000SimulatorApp.swift */,
 				A00200000000000000000003 /* Assets.xcassets */,
+				A00200000000000000000004 /* ChipSimDocument.icns */,
 				A00300000000000000000001 /* SimulationCore */,
 				A00300000000000000000002 /* Netlist */,
 				A00300000000000000000003 /* Interface */,
@@ -187,6 +190,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A00100000000000000000002 /* Assets.xcassets in Resources */,
+				A00100000000000000000003 /* ChipSimDocument.icns in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -396,6 +400,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = WorkbenchInfo.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = local.CMOS4000Simulator;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
@@ -409,6 +414,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = WorkbenchInfo.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = local.CMOS4000Simulator;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};

@@ -446,6 +446,36 @@ final class Workbench {
     private(set) var parts: [WorkbenchPart] = []
     private(set) var wires: [WorkbenchWire] = []
     private(set) var netLabels: [WorkbenchNetLabel] = []
+
+    struct NetHighlight {
+        let wireIDs: Set<Int>
+        let terminals: Set<WorkbenchTerminal>
+    }
+
+    private var highlightSourceWireID: Int?
+    private(set) var netHighlight: NetHighlight?
+
+    func highlightNet(containingWire id: Int) {
+        highlightSourceWireID = id
+        refreshNetHighlight()
+    }
+
+    func clearNetHighlight() {
+        highlightSourceWireID = nil
+        netHighlight = nil
+    }
+
+    private func refreshNetHighlight() {
+        guard let id = highlightSourceWireID else { return }
+        guard let wire = wires.first(where: { $0.id == id }),
+              let net = circuitNet(at: wire.first) else {
+            clearNetHighlight()
+            return
+        }
+        let terminals = Set(netsByTerminal.compactMap { $0.value === net ? $0.key : nil })
+        let wireIDs = Set(wires.lazy.filter { terminals.contains($0.first) }.map(\.id))
+        netHighlight = NetHighlight(wireIDs: wireIDs, terminals: terminals)
+    }
     private(set) var illuminatedLEDs: Set<Int> = []
     private(set) var readings: [WorkbenchTerminal: LogicState] = [:]
     private(set) var isStable = true
@@ -718,6 +748,7 @@ final class Workbench {
     }
 
     private func restore(_ edit: Edit, establishingCounterInputs: Bool = false) {
+        clearNetHighlight()
         pendingPlacementID = nil
         revision = edit.revision
         document = edit.document
@@ -2150,8 +2181,11 @@ final class Workbench {
         var errorDescription: String? { "The circuit still has due events. Resume simulation and try again." }
     }
 
-    func open(_ archive: WorkbenchArchive, at url: URL? = nil) throws {
+    @discardableResult
+    func open(_ archive: WorkbenchArchive, at url: URL? = nil,
+              permitsReplacing: () -> Bool = { true }) throws -> Bool {
         let loaded = try archive.makeCircuit()
+        guard permitsReplacing() else { return false }
         guard recordEdit() else { throw PendingSimulationEdit() }
         startDocument(at: url, clean: true)
         restore(Edit(revision: revision, document: document, switches: [], parts: loaded.parts, powerMode: archive.savedPowerMode,
@@ -2163,6 +2197,7 @@ final class Workbench {
                      nextChipNumber: loaded.nextChipNumber,
                      nextWireID: (archive.wires.map(\.id) + Array(archive.junctions.keys)).max().map { $0 + 1 } ?? 1),
                 establishingCounterInputs: true)
+        return true
     }
 
     @discardableResult
@@ -2267,6 +2302,7 @@ final class Workbench {
             }
             engine.addNet(net)
         }
+        refreshNetHighlight()
         for (channel, probe) in scopeProbes {
             guard case .wirePoint(let id, let fraction) = probe,
                   let wire = removedWires.first(where: { $0.id == id }) else { continue }

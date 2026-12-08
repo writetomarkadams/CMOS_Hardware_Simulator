@@ -1,11 +1,100 @@
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 @testable import CMOS4000Simulator
 
 @MainActor
 struct WorkbenchDocumentTests {
     private func temporaryFile() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json")
+    }
+
+    @Test func nativeSaveDestinationRequiresWorkbenchExtension() {
+        #expect(UTType.chipSimWorkbench.conforms(to: .json))
+        #expect(UTType.chipSimWorkbench.preferredFilenameExtension == "chipsim")
+        let native = URL(fileURLWithPath: "/tmp/Circuit.chipsim")
+        let uppercase = URL(fileURLWithPath: "/tmp/Circuit.CHIPSIM")
+        let legacy = URL(fileURLWithPath: "/tmp/Circuit.json")
+        #expect(WorkbenchFileWorkflow.directSaveURL(for: native, saveAs: false) == native)
+        #expect(WorkbenchFileWorkflow.directSaveURL(for: uppercase, saveAs: false) == uppercase)
+        #expect(WorkbenchFileWorkflow.directSaveURL(for: native, saveAs: true) == nil)
+        #expect(WorkbenchFileWorkflow.directSaveURL(for: legacy, saveAs: false) == nil)
+        #expect(WorkbenchFileWorkflow.directSaveURL(for: nil, saveAs: false) == nil)
+    }
+
+    @Test func nativeAndLegacyOpensShareArchiveFormatAndProtectEdits() throws {
+        let legacy = temporaryFile()
+        let native = legacy.deletingPathExtension().appendingPathExtension("chipsim")
+        let invalid = temporaryFile().deletingPathExtension().appendingPathExtension("chipsim")
+        defer {
+            for file in [legacy, native, invalid] { try? FileManager.default.removeItem(at: file) }
+        }
+
+        let source = Workbench()
+        source.add("LED", component: WorkbenchLED())
+        try source.save(to: legacy)
+        let original = try Data(contentsOf: legacy)
+        let workflow = WorkbenchFileWorkflow()
+        let bench = Workbench()
+        #expect(try workflow.open(legacy, in: bench, permitsLeaving: { true }))
+        #expect(bench.documentURL == legacy)
+        bench.add("LED", component: WorkbenchLED())
+        try bench.save(to: native)
+        #expect(try Data(contentsOf: legacy) == original)
+
+        bench.add("LED", component: WorkbenchLED())
+        #expect(try !workflow.open(legacy, in: bench, permitsLeaving: { false }))
+        #expect(bench.isDirty)
+        #expect(bench.parts.count == 3)
+        #expect(bench.documentURL == native)
+
+        try Data("invalid JSON".utf8).write(to: invalid)
+        #expect(throws: DecodingError.self) {
+            try workflow.open(invalid, in: bench, permitsLeaving: {
+                Issue.record("Invalid JSON prompted to replace the circuit")
+                return true
+            })
+        }
+        #expect(bench.isDirty)
+        #expect(bench.parts.count == 3)
+
+        var unsupported = try #require(JSONSerialization.jsonObject(with: original) as? [String: Any])
+        unsupported["version"] = 999
+        try JSONSerialization.data(withJSONObject: unsupported).write(to: invalid)
+        #expect(throws: (any Error).self) {
+            try workflow.open(invalid, in: bench, permitsLeaving: {
+                Issue.record("Unsupported Workbench version prompted to replace the circuit")
+                return true
+            })
+        }
+        #expect(bench.isDirty)
+        #expect(bench.parts.count == 3)
+
+        #expect(try workflow.open(native, in: bench, permitsLeaving: { true }))
+        #expect(bench.documentURL == native)
+        #expect(bench.parts.count == 2)
+        #expect(!bench.isDirty)
+    }
+
+    @Test func openingCurrentFileAfterSaveKeepsTheJustSavedCircuit() throws {
+        let file = temporaryFile().deletingPathExtension().appendingPathExtension("chipsim")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let bench = Workbench()
+        bench.add("LED", component: WorkbenchLED())
+        try bench.save(to: file)
+        bench.add("LED", component: WorkbenchLED())
+
+        #expect(try !WorkbenchFileWorkflow().open(file, in: bench, permitsLeaving: {
+            do {
+                try bench.save(to: file)
+                return true
+            } catch {
+                Issue.record(error)
+                return false
+            }
+        }))
+        #expect(!bench.isDirty)
+        #expect(bench.parts.count == 2)
     }
 
     @Test(arguments: ComponentAppearance.allCases)

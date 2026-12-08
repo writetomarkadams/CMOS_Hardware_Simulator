@@ -329,6 +329,29 @@ struct KiCadSymbol {
         return Self(body: CGRect(x: -7.62, y: -15.24, width: 15.24, height: 30.48), terminals: terminals)
     }
 
+    static let cd4078b: Self = {
+        let chip = CD4078B()
+        let (vdd, vss) = chip.supplyPins
+        let lead = 5.08
+        func terminal(_ number: Int, x: Double, y: Double, dx: Double, dy: Double,
+                      name: String? = nil, style: String = "line") -> Terminal {
+            Terminal(id: number, name: name ?? chip.pins[number]!.name, style: style,
+                     position: CGPoint(x: x, y: y), inward: CGVector(dx: dx, dy: dy), length: lead)
+        }
+        let inputs = CD4078B.inputNumbers.enumerated().map { row, number in
+            terminal(number, x: -17.78, y: Double(row - 3) * 2.54, dx: 1, dy: 0)
+        }
+        return Self(
+            body: CGRect(x: -12.7, y: -10.16, width: 25.4, height: 22.86),
+            terminals: inputs + [
+                terminal(CD4078B.orOutput, x: 17.78, y: -2.54, dx: -1, dy: 0, name: "OR"),
+                terminal(CD4078B.norOutput, x: 17.78, y: 5.08, dx: -1, dy: 0, name: "NOR", style: "inverted"),
+                terminal(vdd, x: 0, y: -15.24, dx: 0, dy: 1),
+                terminal(vss, x: 0, y: 17.78, dx: 0, dy: -1)
+            ]
+        )
+    }()
+
     static let oscillatorDIP8 = Self(
         body: CGRect(x: -7.62, y: -5.08, width: 15.24, height: 10.16),
         terminals: [

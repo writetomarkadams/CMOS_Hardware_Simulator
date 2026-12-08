@@ -38,6 +38,7 @@ private extension WireColour {
 }
 
 struct WorkbenchView: View {
+    let appDelegate: WorkbenchAppDelegate
     @Environment(\.colorScheme) private var colourScheme
     @State private var bench = Workbench()
     @State private var scopeWindow = WorkbenchScopeWindow()
@@ -112,6 +113,8 @@ struct WorkbenchView: View {
     private var canClear: Bool { bench.hasCircuit || bench.isDirty || bench.documentURL != nil }
 
     private let canvasSpace = "WorkbenchCanvas"
+    private let netGold = Color(red: 1, green: 0.77, blue: 0.13)
+    private let netOutline = Color(red: 0.40, green: 0.25, blue: 0.04)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -174,7 +177,8 @@ struct WorkbenchView: View {
         }
         .navigationTitle("Circuit Workbench — \(bench.documentFilename)")
         .focusedSceneValue(\.workbenchActions, commands)
-        .background(WorkbenchWindowBridge(bench: bench, isDirty: bench.isDirty))
+        .background(WorkbenchWindowBridge(bench: bench, isDirty: bench.isDirty,
+                                          appDelegate: appDelegate, open: openCircuit))
         .task(id: bench.hasRunningClocks) {
             guard bench.hasRunningClocks else { return }
             let clock = ContinuousClock()
@@ -246,6 +250,12 @@ struct WorkbenchView: View {
                                       worldOrigin: worldOrigin, viewport: viewport.size)
                         }
                         .overlay { pinMarkers(at: pinLocations, worldOrigin: worldOrigin) }
+                        .overlay {
+                            if let highlight = bench.netHighlight {
+                                netTerminalMarkers(highlight, pins: pinLocations, movement: movement,
+                                                   worldOrigin: worldOrigin)
+                            }
+                        }
                         .overlay(alignment: .topLeading) {
                             netLabelMarkers(pins: pinLocations, movement: movement, worldOrigin: worldOrigin)
                         }
@@ -330,6 +340,8 @@ struct WorkbenchView: View {
                         dragCancelled = true
                     } else if bench.wireStart != nil {
                         bench.cancelWire()
+                    } else if bench.netHighlight != nil {
+                        bench.clearNetHighlight()
                     } else if !selectedParts.isEmpty || bench.selectedWireID != nil {
                         selectedParts.removeAll()
                         bench.selectWire(nil)
@@ -487,6 +499,10 @@ struct WorkbenchView: View {
 
     private func wireContextMenu(_ wire: WorkbenchWire) -> some View {
         Group {
+            Button("Highlight Net") {
+                bench.highlightNet(containingWire: wire.id)
+                canvasFocused = true
+            }
             Menu("Wire Colour") {
                 wireColourPicker("Wire Colour", colour: wire.colour) { choice in
                     bench.setWireColour(choice, for: wire.id)
@@ -577,6 +593,13 @@ struct WorkbenchView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            if bench.netHighlight != nil {
+                Button("Clear Highlight") {
+                    bench.clearNetHighlight()
+                    canvasFocused = true
+                }
+                .controlSize(.mini)
+            }
             if !bench.scopeProbes.isEmpty || placingProbe {
                 let count = bench.scopeProbes.count
                 let limit = Oscilloscope.channelCount
@@ -814,22 +837,31 @@ struct WorkbenchView: View {
                     let preview = try CircuitImportPreview.read(text, filenameExtension: url.pathExtension)
                     importFile = CircuitImportFile(name: url.lastPathComponent, preview: preview)
                 } else {
-                    guard workflow.permitsLeaving(bench) else { return false }
-                    let accessing = url.startAccessingSecurityScopedResource()
-                    defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-                    let archive = try JSONDecoder().decode(WorkbenchArchive.self, from: Data(contentsOf: url))
-                    try bench.open(archive, at: url)
-                    endNetLabelPlacement()
-                    placement = nil
-                    camera = WorkbenchViewport()
-                    fitOnOpen = bench.hasCircuit
-                    selectedParts.removeAll()
+                    return openCircuit(at: url)
                 }
                 return true
             } catch {
                 workflow.showError(error)
                 return false
             }
+        }
+    }
+
+    private func openCircuit(at url: URL) -> Bool {
+        do {
+            guard try workflow.open(url, in: bench, permitsLeaving: { workflow.permitsLeaving(bench) }) else {
+                return false
+            }
+            endNetLabelPlacement()
+            placement = nil
+            occupiedBounds.removeAll()
+            camera = WorkbenchViewport()
+            fitOnOpen = bench.hasCircuit
+            selectedParts.removeAll()
+            return true
+        } catch {
+            workflow.showError(error)
+            return false
         }
     }
 
@@ -1110,6 +1142,7 @@ struct WorkbenchView: View {
                 (WorkbenchTerminal.junction($0.key), $0.value)
             })) { current, _ in current }
             let routes = canvasWires(at: locations, movement: movement)
+            let highlight = bench.netHighlight
             let visibleRoutes = routes.filter { $0.points.count > 1 }
             let connectionRoutes = visibleRoutes.map { (wire: $0.wire, points: $0.points) }
             let target: (CGPoint) -> Workbench.WireTarget? = { point in
@@ -1170,19 +1203,29 @@ struct WorkbenchView: View {
                         }
                     }
                     for route in routes {
-                        let selected = route.wire.id == bench.selectedWireID
-                        if selected {
-                            context.stroke(route.path, with: .color(.accentColor.opacity(0.75)),
+                        var wireContext = context
+                        if let highlight, !highlight.wireIDs.contains(route.wire.id) {
+                            wireContext.opacity = 0.55
+                        }
+                        if route.wire.id == bench.selectedWireID {
+                            wireContext.stroke(route.path, with: .color(.accentColor.opacity(0.75)),
                                            style: StrokeStyle(lineWidth: max(5, 5 / camera.scale),
                                                               lineCap: .round, lineJoin: .round))
                         }
-                        drawWire(route.path, colour: route.wire.colour, in: context)
+                        drawWire(route.path, colour: route.wire.colour, in: wireContext)
                     }
 
                     if case .wire(let id) = selectedFinding?.target,
                        let route = routes.first(where: { $0.wire.id == id }) {
                         context.stroke(route.path, with: .color(.orange),
                                        style: StrokeStyle(lineWidth: 4 / camera.scale, lineCap: .round, lineJoin: .round))
+                    }
+
+                    if let highlight {
+                        let width = max(3.5, 2.8 * camera.scale)
+                        for route in visibleRoutes where highlight.wireIDs.contains(route.wire.id) {
+                            drawNetHighlight(route.path, width: width, in: context)
+                        }
                     }
 
                     for point in dots {
@@ -1321,6 +1364,32 @@ struct WorkbenchView: View {
         let path: Path
     }
 
+    private func netTerminalMarkers(_ highlight: Workbench.NetHighlight, pins: [WorkbenchTerminal: CGPoint],
+                                    movement: Workbench.Movement?, worldOrigin: CGPoint) -> some View {
+        let junctions = displayedJunctions(movement: movement)
+        return Canvas { context, _ in
+            var context = context
+            context.translateBy(x: -worldOrigin.x, y: -worldOrigin.y)
+            let radius = 5 / camera.scale
+            for terminal in highlight.terminals {
+                let point = terminal.isJunction ? junctions[terminal.pinNumber] : pins[terminal]
+                guard let point else { continue }
+                let ring = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius,
+                                                width: radius * 2, height: radius * 2))
+                drawNetHighlight(ring, width: 1.75, in: context)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func drawNetHighlight(_ path: Path, width: CGFloat, in context: GraphicsContext) {
+        context.stroke(path, with: .color(netOutline),
+                       style: StrokeStyle(lineWidth: (width + 2) / camera.scale, lineCap: .round, lineJoin: .round))
+        context.stroke(path, with: .color(netGold),
+                       style: StrokeStyle(lineWidth: width / camera.scale, lineCap: .round, lineJoin: .round))
+    }
+
     private func drawWire(_ path: Path, colour: WireColour, in context: GraphicsContext, dash: [CGFloat] = []) {
         if colour == .yellow || (colour == .black && colourScheme == .dark) {
             let outline: Color = colour == .yellow ? Color(white: 0.35) : Color(white: 0.72)
@@ -1365,7 +1434,9 @@ struct WorkbenchView: View {
     private func netLabelMarkers(pins: [WorkbenchTerminal: CGPoint], movement: Workbench.Movement?,
                                  worldOrigin: CGPoint) -> some View {
         let junctions = displayedJunctions(movement: movement)
+        let highlightedTerminals = bench.netHighlight?.terminals ?? []
         return ForEach(bench.netLabels) { label in
+            let highlighted = highlightedTerminals.contains(label.terminal)
             if let point = label.terminal.isJunction ? junctions[label.terminal.pinNumber] : pins[label.terminal] {
                 let row = bench.netLabels.prefix { $0.id != label.id }.filter { $0.terminal == label.terminal }.count
                 let offset = CGFloat(row * 16 + 7)
@@ -1379,8 +1450,17 @@ struct WorkbenchView: View {
                         .fixedSize()
                         .padding(.horizontal, 3)
                         .padding(.vertical, 1)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 3))
-                        .foregroundStyle(Color.accentColor)
+                        .background {
+                            if highlighted {
+                                RoundedRectangle(cornerRadius: 3).fill(netGold)
+                            } else {
+                                RoundedRectangle(cornerRadius: 3).fill(.regularMaterial)
+                            }
+                        }
+                        .overlay {
+                            if highlighted { RoundedRectangle(cornerRadius: 3).strokeBorder(netOutline) }
+                        }
+                        .foregroundStyle(highlighted ? netOutline : Color.accentColor)
                         .offset(y: -offset)
                         .onTapGesture(count: 2) { editNetLabel(label) }
                         .contextMenu {
@@ -1396,7 +1476,7 @@ struct WorkbenchView: View {
                             path.move(to: CGPoint(x: 0.5, y: 0.5))
                             path.addLine(to: CGPoint(x: 0.5, y: -offset))
                         }
-                        .stroke(Color.accentColor, lineWidth: 1)
+                        .stroke(highlighted ? netOutline : Color.accentColor, lineWidth: 1)
                         .allowsHitTesting(false)
                     }
                     .position(x: point.x - worldOrigin.x, y: point.y - worldOrigin.y)

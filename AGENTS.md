@@ -60,12 +60,20 @@ The following components have been implemented and tested.
 | Component | Description |
 |---|---|
 | CD4011 | Quad two-input NAND gate |
-| CD4071 | Quad two-input OR gate |
+| CD4071 | Separately placed two-input OR gates |
+| CD4071B | Full DIP-14 quad two-input OR package |
+| CD4078B | Eight-input gate with complementary OR and NOR outputs |
 | CD4081 | Quad two-input AND gate |
 | 74HC08 | Quad two-input AND gate, 74HC CMOS |
 | CD40106 | Hex digital Schmitt-symbol inverter |
 
 CD4011/CD4071/CD4081 use separately placed A–D gates and one shared E power unit. Preserve physical pin mapping (1/2→3, 5/6→4, 8/9→10, 12/13→11), VDD on 14, and VSS on 7. All units share one underlying chip instance.
+
+The full CD4071B package models the TI CD4071BE PDIP-14 pinout and positive-logic
+OR function (SCHS056D, page 1). It uses the same digital model and pin mapping,
+with four gates and shared power in one placed part. Its separate archive entry
+keeps existing 4071 unit archives and implicit power behavior compatible.
+See the [TI CD4071B datasheet](https://www.ti.com/lit/ds/symlink/cd4071b.pdf).
 
 For CD4071, any HIGH input establishes HIGH. Two LOW inputs establish LOW. Other combinations produce X, including LOW with an unknown or disconnected input. Preserve the shared unpowered-output X policy and Automatic Power behaviour.
 
@@ -73,6 +81,11 @@ For CD4071, any HIGH input establishes HIGH. Two LOW inputs establish LOW. Other
 4/5→6, 9/10→8 and 12/13→11, with GND on 7 and VCC on 14. Preserve
 the existing DIP artwork, the four schematic units and shared power unit, and
 the distinct CD4081 mapping. See PROJECT_STATUS.md for the model and validation.
+
+The TI CD4078BE PDIP-14 uses A–H on 2/3/4/5/9/10/11/12, K (OR) on 1,
+J (NOR) on 13, VSS on 7, and VDD on 14. Pins 6 and 8 are NC. Preserve
+the polarity and shared power policy across both Workbench views, archives
+and duplication. See PROJECT_STATUS.md for the datasheet and digital model.
 
 ### Timers
 

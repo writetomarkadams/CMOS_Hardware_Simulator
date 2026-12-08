@@ -50,7 +50,7 @@ struct DIPPackage {
         isCD4518 = (part.component as? DualCounter)?.kind == .bcd
         let count: Int
         switch part.component {
-        case is CD4011, is CD4070, is CD4081, is SN74HC08, is CD40106, is any HCGateChip, is SN74LSCounter: count = 14
+        case is CD4011, is CD4070, is CD4071B, is CD4078B, is CD4081, is SN74HC08, is CD40106, is any HCGateChip, is SN74LSCounter: count = 14
         case is CD4017, is CD4026, is CD4027, is CD4029, is CD4060, is CD4510, is CD4516: count = 16
         case is DualCounter where isCD4518: count = 16
         case is AnalogSwitch: count = 16
@@ -65,7 +65,7 @@ struct DIPPackage {
         let rows = count / 2
         let step = WorkbenchWire.gridSpacing
         usesCD4070Artwork = part.component is CD4011 || part.component is CD4070 || part.component is CD4081
-            || part.component is CD40106 || part.component is SN74HC08 || part.component is any HCGateChip
+            || part.component is CD40106 || part.component is CD4071B || part.component is CD4078B || part.component is SN74HC08 || part.component is any HCGateChip
             || part.component is SN74LSCounter || count == 16
         size = CGSize(width: 18 * step, height: CGFloat(2 * rows + 6) * step)
         let rightEndpoint = size.width - 2 * step

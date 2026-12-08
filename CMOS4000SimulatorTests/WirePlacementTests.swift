@@ -58,6 +58,85 @@ struct WirePlacementTests {
     }
 
     @Test(arguments: [ComponentAppearance.schematic, .physicalDIP])
+    func highlightTracesBranchesAndLabelIslandsWithoutMutatingCircuit(appearance: ComponentAppearance) throws {
+        let bench = Workbench(timeSource: { 0 })
+        bench.setComponentAppearance(appearance)
+        let source = try input(at: point(180, 300), in: bench)
+        let end = try input(at: point(580, 300), in: bench)
+        let branchEnd = try input(at: point(280, 420), in: bench)
+        let crossingStart = try input(at: point(380, 200), in: bench)
+        let crossingEnd = try input(at: point(380, 450), in: bench)
+        let islandStart = try input(at: point(650, 510), in: bench)
+        let islandEnd = try input(at: point(850, 510), in: bench)
+        let labelOnlyPin = try input(at: point(650, 600), in: bench)
+        wire(source, end, in: bench)
+        let seed = try #require(bench.wires.last?.id)
+        wire(crossingStart, crossingEnd, in: bench)
+        let crossing = try #require(bench.wires.last?.id)
+        let split = try #require(try wireTarget(at: point(280, 300), in: bench))
+        bench.selectWireTarget(split)
+        bench.select(branchEnd)
+        let junction = WorkbenchTerminal.junction(try #require(bench.junctions.keys.first))
+        wire(islandStart, islandEnd, in: bench)
+        let island = try #require(bench.wires.last?.id)
+        #expect(bench.placeNetLabel("TRACE", at: .terminal(junction)))
+        #expect(bench.placeNetLabel("TRACE", at: .terminal(islandStart)))
+        #expect(bench.placeNetLabel("TRACE", at: .terminal(labelOnlyPin)))
+        #expect(bench.placeNetLabel("trace", at: .terminal(crossingStart)))
+        #expect(try wireTarget(at: point(380, 300), in: bench) == nil)
+
+        bench.setWireColour(.blue, for: seed)
+        bench.setWireColour(.red, for: island)
+        bench.undo()
+        let before = try WorkbenchArchive(bench: bench).encoded()
+        let revision = bench.circuitRevision
+        let readings = bench.readings
+        let wasDirty = bench.isDirty
+        let net = try #require(bench.circuitNet(at: source))
+        #expect(bench.canUndo && bench.canRedo)
+
+        bench.select(labelOnlyPin)
+        bench.addBend(at: point(710, 600))
+        let bends = bench.pendingBends
+        bench.highlightNet(containingWire: seed)
+        let trace = try #require(bench.netHighlight)
+        #expect(trace.wireIDs == Set(bench.wires.map(\.id)).subtracting([crossing]))
+        #expect(trace.terminals == [source, end, branchEnd, junction, islandStart, islandEnd, labelOnlyPin])
+        #expect(bench.wireStart == .terminal(labelOnlyPin))
+        #expect(bench.pendingBends == bends)
+        #expect(try WorkbenchArchive(bench: bench).encoded() == before)
+        #expect(bench.circuitRevision == revision && bench.readings == readings)
+
+        bench.cancelWire()
+        #expect(bench.netHighlight?.wireIDs == trace.wireIDs)
+        bench.highlightNet(containingWire: crossing)
+        #expect(bench.netHighlight?.wireIDs == [crossing])
+        #expect(bench.netHighlight?.terminals == [crossingStart, crossingEnd])
+        bench.clearNetHighlight()
+        #expect(bench.netHighlight == nil)
+        #expect(try WorkbenchArchive(bench: bench).encoded() == before)
+        #expect(bench.circuitRevision == revision && bench.isDirty == wasDirty)
+        #expect(bench.readings == readings && bench.circuitNet(at: source) === net)
+        #expect(bench.canUndo && bench.canRedo)
+
+        bench.highlightNet(containingWire: seed)
+        #expect(bench.renameNetLabel(try #require(bench.netLabels.first { $0.terminal == islandStart }).id,
+                                    to: "ISLAND"))
+        #expect(bench.netHighlight?.wireIDs.contains(island) == false)
+        bench.removeWire(seed)
+        #expect(bench.netHighlight == nil)
+        bench.undo()
+        #expect(bench.netHighlight == nil)
+
+        let reopened = Workbench(timeSource: { 0 })
+        try reopened.open(JSONDecoder().decode(WorkbenchArchive.self, from: before))
+        #expect(reopened.netHighlight == nil)
+        bench.highlightNet(containingWire: seed)
+        try bench.open(JSONDecoder().decode(WorkbenchArchive.self, from: before))
+        #expect(bench.netHighlight == nil)
+    }
+
+    @Test(arguments: [ComponentAppearance.schematic, .physicalDIP])
     func looseEndSurvivesHistoryAndArchiveAndCanBeReused(appearance: ComponentAppearance) throws {
         let bench = Workbench(timeSource: { 0 })
         bench.setComponentAppearance(appearance)

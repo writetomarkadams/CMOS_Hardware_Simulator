@@ -6,7 +6,7 @@ struct CMOS4000SimulatorApp: App {
 
     var body: some Scene {
         WindowGroup("Circuit Workbench", id: "workbench") {
-            WorkbenchView()
+            WorkbenchView(appDelegate: appDelegate)
         }
         .defaultSize(width: 900, height: 700)
         .commands { WorkbenchCommands() }

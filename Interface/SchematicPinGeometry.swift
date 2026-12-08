@@ -102,6 +102,7 @@ struct SchematicPartGeometry {
         case is CD4027: packageKind = .jk
         case let counter as DualCounter where counter.kind == .bcd: packageKind = .dualBCD
         case is CD4070: packageKind = .xor
+        case is CD4071B: packageKind = .or
         case is CD4081: packageKind = .and
         case is SN74HC08: packageKind = .hc08
         case let chip as any HCGateChip: packageKind = MultiUnitChip(chip.package)
@@ -227,6 +228,7 @@ extension WorkbenchPart {
         case is RotaryEncoder: symbol = KiCadSymbol.rotaryEncoder
         case let device as MechanicalSwitch: symbol = KiCadSymbol.mechanicalSwitches[device.designation]
         case let device as AnalogSwitch: symbol = KiCadSymbol.analogSwitches[device.kind]
+        case is CD4078B: symbol = KiCadSymbol.cd4078b
         case is NE555: symbol = KiCadSymbol.ne555
         case is CD4510: symbol = KiCadSymbol.counter
         case is CD4060: symbol = KiCadSymbol.counter4060
