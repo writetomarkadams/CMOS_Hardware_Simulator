@@ -608,6 +608,7 @@ final class Workbench {
     private var nextChipNumber = 1
     private var nextWireID = 1
 
+    private(set) var textAnnotations: [WorkbenchTextAnnotation] = []
     private(set) var schematicMarks: [SchematicMark] = []
     private(set) var junctions: [Int: CGPoint] = [:]
     private(set) var positions: [Int: CGPoint] = [:]
@@ -635,7 +636,9 @@ final class Workbench {
     var documentURL: URL? { document.url }
     var isDirty: Bool { revision != document.savedRevision }
     var documentFilename: String { documentURL?.lastPathComponent ?? "Untitled" }
-    var hasCircuit: Bool { !parts.isEmpty || !wires.isEmpty || !junctions.isEmpty || !schematicMarks.isEmpty }
+    var hasCircuit: Bool {
+        !parts.isEmpty || !wires.isEmpty || !junctions.isEmpty || !schematicMarks.isEmpty || !textAnnotations.isEmpty
+    }
 
     private func startDocument(at url: URL? = nil, clean: Bool) {
         document = Document(url: url, savedRevision: clean ? revision : UUID())
@@ -662,6 +665,7 @@ final class Workbench {
         let netLabels: [WorkbenchNetLabel]
         let junctions: [Int: CGPoint]
         let schematicMarks: [SchematicMark]
+        let textAnnotations: [WorkbenchTextAnnotation]
         let positions: [Int: CGPoint]
         let rotations: [Int: Int]
         let clockFrequencies: [Int: ClockFrequency]
@@ -691,7 +695,8 @@ final class Workbench {
                  guard let source = part.component as? WorkbenchSwitch else { return nil }
                  return (source, source.isOn)
              },
-             parts: parts, powerMode: powerMode, componentAppearance: componentAppearance, wires: wires, netLabels: netLabels, junctions: junctions, schematicMarks: schematicMarks, positions: positions, rotations: rotations,
+             parts: parts, powerMode: powerMode, componentAppearance: componentAppearance, wires: wires, netLabels: netLabels, junctions: junctions, schematicMarks: schematicMarks, textAnnotations: textAnnotations,
+             positions: positions, rotations: rotations,
              clockFrequencies: clockFrequencies, ledColours: ledColours,
              resistances: parts.compactMap { part in
                  guard let resistor = part.component as? Resistor else { return nil }
@@ -742,6 +747,7 @@ final class Workbench {
             if componentAppearance != entry.edit.componentAppearance, case .segment = wireStart { cancelWire() }
             componentAppearance = entry.edit.componentAppearance
             wires = entry.edit.wires
+            textAnnotations = entry.edit.textAnnotations
         } else {
             restore(entry.edit)
         }
@@ -765,6 +771,7 @@ final class Workbench {
         netLabels = edit.netLabels
         junctions = edit.junctions
         schematicMarks = edit.schematicMarks
+        textAnnotations = edit.textAnnotations
         positions = edit.positions
         rotations = edit.rotations
         clockFrequencies = edit.clockFrequencies
@@ -778,6 +785,44 @@ final class Workbench {
         nextChipNumber = edit.nextChipNumber
         nextWireID = edit.nextWireID
         rebuildNets(establishingCounterInputs: establishingCounterInputs)
+    }
+
+    @discardableResult
+    func addTextAnnotation(_ content: WorkbenchTextAnnotation.Content, at position: CGPoint) -> UUID? {
+        guard content.isValid, WorkbenchTextAnnotation.supportsPosition(position) else { return nil }
+        let annotation = WorkbenchTextAnnotation(id: UUID(), position: position, content: content)
+        recordEdit(presentationOnly: true)
+        textAnnotations.append(annotation)
+        return annotation.id
+    }
+
+    func editTextAnnotation(_ id: UUID, content: WorkbenchTextAnnotation.Content) {
+        guard let index = textAnnotations.firstIndex(where: { $0.id == id }),
+              content.isValid, textAnnotations[index].content != content else { return }
+        recordEdit(presentationOnly: true)
+        textAnnotations[index].content = content
+    }
+
+    func moveTextAnnotation(_ id: UUID, to position: CGPoint) {
+        guard let index = textAnnotations.firstIndex(where: { $0.id == id }),
+              WorkbenchTextAnnotation.supportsPosition(position), textAnnotations[index].position != position else { return }
+        recordEdit(presentationOnly: true)
+        textAnnotations[index].position = position
+    }
+
+    @discardableResult
+    func duplicateTextAnnotation(_ id: UUID) -> UUID? {
+        guard let annotation = textAnnotations.first(where: { $0.id == id }) else { return nil }
+        let position = annotation.position
+        let offset = CGPoint(x: position.x + (position.x > 9_999_980 ? -20 : 20),
+                             y: position.y + (position.y > 9_999_980 ? -20 : 20))
+        return addTextAnnotation(annotation.content, at: offset)
+    }
+
+    func deleteTextAnnotation(_ id: UUID) {
+        guard let index = textAnnotations.firstIndex(where: { $0.id == id }) else { return }
+        recordEdit(presentationOnly: true)
+        textAnnotations.remove(at: index)
     }
 
     func setComponentAppearance(_ appearance: ComponentAppearance) {
@@ -1911,6 +1956,7 @@ final class Workbench {
         netLabels.removeAll()
         junctions.removeAll()
         schematicMarks.removeAll()
+        textAnnotations.removeAll()
         nextPartID = 1
         nextChipNumber = 1
         nextWireID = 1
@@ -2191,6 +2237,7 @@ final class Workbench {
         restore(Edit(revision: revision, document: document, switches: [], parts: loaded.parts, powerMode: archive.savedPowerMode,
                      componentAppearance: archive.savedComponentAppearance, wires: loaded.wires, netLabels: archive.netLabels ?? [], junctions: archive.junctions,
                      schematicMarks: archive.schematicMarks ?? [],
+                     textAnnotations: archive.textAnnotations ?? [],
                      positions: loaded.positions, rotations: loaded.rotations,
                      clockFrequencies: loaded.frequencies, ledColours: loaded.colours, resistances: [], capacitances: [], encoderIntervals: [],
                      scopeProbes: loaded.scopeProbes, nextPartID: (loaded.parts.map(\.id).max() ?? 0) + 1,
@@ -2219,6 +2266,7 @@ final class Workbench {
                      netLabels: append ? netLabels : [],
                      junctions: (append ? junctions : [:]).merging(imported.junctions) { _, incoming in incoming },
                      schematicMarks: (append ? schematicMarks : []) + imported.schematicMarks,
+                     textAnnotations: replacing ? [] : textAnnotations,
                      positions: (append ? positions : [:]).merging(imported.positions) { _, incoming in incoming },
                      rotations: (append ? rotations : [:]).merging(imported.rotations) { _, incoming in incoming },
                      clockFrequencies: (append ? clockFrequencies : [:]).merging(imported.clockFrequencies) { _, incoming in incoming },

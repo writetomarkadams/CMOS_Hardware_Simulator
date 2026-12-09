@@ -43,6 +43,7 @@ struct WorkbenchView: View {
     @State private var bench = Workbench()
     @State private var scopeWindow = WorkbenchScopeWindow()
     @State private var scopeDocked = false
+    @State private var encoderPanels = RotaryEncoderPanels()
     @AppStorage("workbenchShowsWireList") private var showsWireList = false
     @AppStorage(WorkbenchNavigationStyle.preferenceKey) private var navigationStyle = WorkbenchNavigationStyle.kiCad
     @State private var showingLibrary = false
@@ -72,6 +73,11 @@ struct WorkbenchView: View {
     @State private var editingNetLabel: UUID?
     @State private var netLabelPlacement: NetLabelPlacement?
     @State private var netLabelMessage: String?
+    @State private var selectedTextAnnotation: UUID?
+    @State private var editingTextAnnotation: UUID?
+    @State private var showingTextEditor = false
+    @State private var textDraft = WorkbenchTextAnnotation.Content()
+    @State private var textPlacement: WorkbenchTextAnnotation.Content?
 
     private struct NetLabelPlacement {
         let name: String
@@ -130,13 +136,7 @@ struct WorkbenchView: View {
                 instrumentStrip
             }
 
-            if selectedParts.count == 1,
-               let part = bench.parts.first(where: { selectedParts.contains($0.id) }),
-               let encoder = part.component as? RotaryEncoder {
-                Divider()
-                RotaryEncoderControls(part: part, encoder: encoder, bench: bench)
-                    .id(part.id)
-            }
+            encoderPanelArea
 
             if scopeDocked {
                 Divider()
@@ -150,7 +150,10 @@ struct WorkbenchView: View {
             statusBar
         }
         .frame(minWidth: 680, minHeight: 460)
-        .onDisappear { scopeWindow.dispose() }
+        .onDisappear {
+            encoderPanels.closeAll(in: bench)
+            scopeWindow.dispose()
+        }
         .task(id: !bench.hasRunningClocks && bench.scope.running && !bench.scopeProbes.isEmpty) {
             guard !bench.hasRunningClocks, bench.scope.running, !bench.scopeProbes.isEmpty else { return }
             while !Task.isCancelled {
@@ -192,6 +195,10 @@ struct WorkbenchView: View {
                 }
             }
         }
+        .sheet(isPresented: $showingTextEditor, onDismiss: { canvasFocused = true }) {
+            WorkbenchTextEditor(title: editingTextAnnotation == nil ? "Add Text" : "Edit Text",
+                                apply: applyTextAnnotation, content: $textDraft)
+        }
         .sheet(item: $importFile) { file in
             CircuitImportView(file: file, hasExistingCircuit: canClear, powerMode: bench.powerMode) {
                 importCircuit(file, replacing: $0)
@@ -226,11 +233,33 @@ struct WorkbenchView: View {
             }
         }
         .onChange(of: bench.circuitRevision) { _, _ in
+            encoderPanels.discardMissing(in: bench)
+            if !bench.textAnnotations.contains(where: { $0.id == selectedTextAnnotation }) {
+                selectedTextAnnotation = nil
+            }
             if showingCircuitCheck { refreshCircuitCheck() }
         }
         .onChange(of: bench.parts.map(\.id)) { _, ids in
             selectedParts.formIntersection(ids)
             if ids.isEmpty { occupiedBounds.removeAll() }
+        }
+    }
+
+    @ViewBuilder
+    private var encoderPanelArea: some View {
+        let panels = encoderPanels.visible(in: bench)
+        if !panels.isEmpty {
+            Divider()
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(panels) { panel in
+                        RotaryEncoderControls(part: panel.part, encoder: panel.encoder, bench: bench) {
+                            encoderPanels.close(panel, in: bench)
+                        }
+                    }
+                }
+            }
+            .frame(height: min(CGFloat(panels.count), 3) * RotaryEncoderControls.rowHeight)
         }
     }
 
@@ -258,6 +287,9 @@ struct WorkbenchView: View {
                         }
                         .overlay(alignment: .topLeading) {
                             netLabelMarkers(pins: pinLocations, movement: movement, worldOrigin: worldOrigin)
+                        }
+                        .overlay(alignment: .topLeading) {
+                            textAnnotationLayer(worldOrigin: worldOrigin)
                         }
                         .environment(\.schematicZoom, camera.scale)
                         .coordinateSpace(name: canvasSpace)
@@ -297,6 +329,9 @@ struct WorkbenchView: View {
                         netLabelPlacementLayer(netLabelPlacement, pins: pinLocations)
                     }
                 }
+                .overlay {
+                    if let textPlacement { textPlacementLayer(textPlacement) }
+                }
                 .background {
                     WorkbenchNavigation(
                         style: navigationStyle,
@@ -330,7 +365,11 @@ struct WorkbenchView: View {
                 }
                 .onKeyPress(.escape) {
                     if bench.releasePressedSwitches() { return .handled }
-                    if netLabelPlacement != nil {
+                    if textPlacement != nil {
+                        textPlacement = nil
+                    } else if selectedTextAnnotation != nil {
+                        selectedTextAnnotation = nil
+                    } else if netLabelPlacement != nil {
                         endNetLabelPlacement()
                     } else if placement != nil {
                         placement = nil
@@ -424,21 +463,24 @@ struct WorkbenchView: View {
                 setWiringEnabled(false)
             }
             .keyboardShortcut("v", modifiers: [])
+            .disabled(showingTextEditor)
             .accessibilityAddTraits(bench.wiringEnabled || placingProbe ? [] : .isSelected)
             stripButton("Wire", icon: "point.topleft.down.to.point.bottomright.curvepath", active: bench.wiringEnabled) {
                 setWiringEnabled(true)
             }
             .keyboardShortcut("w", modifiers: [])
+            .disabled(showingTextEditor)
             .accessibilityAddTraits(bench.wiringEnabled ? .isSelected : [])
             wireColourMenu
             stripButton("Probe", icon: "eyedropper", active: placingProbe) { beginProbePlacement() }
                 .accessibilityAddTraits(placingProbe ? .isSelected : [])
             stripButton("Net Label…", icon: "tag", active: netLabelPlacement != nil) { editNetLabel() }
                 .disabled(bench.parts.isEmpty && bench.junctions.isEmpty)
+            stripButton("Add Text…", icon: "textformat", active: textPlacement != nil) { openTextEditor() }
             Divider()
             stripButton("Add Part…", icon: "plus") { showingLibrary = true }
                 .keyboardShortcut("a", modifiers: [])
-                .disabled(showingLibrary)
+                .disabled(showingLibrary || showingTextEditor)
             stripButton("Rotate Clockwise", icon: "rotate.right") { rotateSelected(1) }
                 .disabled(commands?.canRotate != true)
             Divider()
@@ -552,6 +594,8 @@ struct WorkbenchView: View {
     }
 
     private func setWiringEnabled(_ enabled: Bool) {
+        textPlacement = nil
+        if enabled { selectedTextAnnotation = nil }
         endNetLabelPlacement()
         endProbePlacement()
         if !enabled { bench.cancelWire() }
@@ -564,7 +608,12 @@ struct WorkbenchView: View {
             : bench.clockIsBehind ? "Clock behind"
             : bench.hasRunningClocks ? "Running" : "Ready"
         return HStack(spacing: 10) {
-            if let netLabelPlacement {
+            if textPlacement != nil {
+                Text("Click to place text · Esc to cancel")
+                    .lineLimit(1)
+                Button("Cancel") { textPlacement = nil }
+                    .controlSize(.mini)
+            } else if let netLabelPlacement {
                 Text(netLabelMessage ?? "Place \(netLabelPlacement.name) on a pin, wire or junction")
                     .lineLimit(1)
                 Button("Cancel", action: endNetLabelPlacement)
@@ -613,7 +662,7 @@ struct WorkbenchView: View {
                 .monospacedDigit()
                 .accessibilityLabel("Reset zoom to 100 percent")
                 .help("Reset zoom to 100%. Pinch to zoom. Middle-drag or Space-drag to pan.")
-                .disabled(bench.parts.isEmpty)
+                .disabled(!bench.hasCircuit)
             Divider().frame(height: 12)
             Text(status)
                 .foregroundStyle(!bench.isStable || bench.clockIsBehind ? Color.orange : Color.primary)
@@ -627,12 +676,13 @@ struct WorkbenchView: View {
     }
 
     private var commands: WorkbenchActions? {
-        guard !showingLibrary, !showingNetLabelEditor, editingResistance == nil, editingCapacitance == nil, editingTransistor == nil, editingOscillator == nil,
+        guard !showingLibrary, !showingNetLabelEditor, !showingTextEditor, editingResistance == nil, editingCapacitance == nil, editingTransistor == nil, editingOscillator == nil,
               importFile == nil else { return nil }
         return WorkbenchActions(
             open: { chooseFile(importing: false) }, save: { saveCircuit() }, saveAs: { saveCircuit(saveAs: true) },
             importCircuit: { chooseFile(importing: true) }, clear: clearWorkbench,
-            undo: { placement = nil; bench.undo() }, redo: { placement = nil; bench.redo() },
+            undo: { placement = nil; textPlacement = nil; bench.undo() },
+            redo: { placement = nil; textPlacement = nil; bench.redo() },
             rotate: rotateSelected, oscilloscope: toggleScope,
             wireList: $showsWireList,
             componentAppearance: Binding(get: { bench.componentAppearance }, set: { appearance in
@@ -813,6 +863,9 @@ struct WorkbenchView: View {
         workflow.perform {
             guard workflow.permitsLeaving(bench) else { return false }
             bench.clear()
+            textPlacement = nil
+            selectedTextAnnotation = nil
+            encoderPanels.discardMissing(in: bench)
             endNetLabelPlacement()
             placement = nil
             selectedParts.removeAll()
@@ -852,6 +905,9 @@ struct WorkbenchView: View {
             guard try workflow.open(url, in: bench, permitsLeaving: { workflow.permitsLeaving(bench) }) else {
                 return false
             }
+            encoderPanels.closeAll(in: bench)
+            textPlacement = nil
+            selectedTextAnnotation = nil
             endNetLabelPlacement()
             placement = nil
             occupiedBounds.removeAll()
@@ -869,6 +925,11 @@ struct WorkbenchView: View {
         workflow.perform {
             if replacing && !workflow.permitsLeaving(bench) { return false }
             guard let first = bench.importCircuit(file.preview, replacing: replacing) else { return false }
+            if replacing {
+                encoderPanels.closeAll(in: bench)
+                selectedTextAnnotation = nil
+            }
+            textPlacement = nil
             endNetLabelPlacement()
             placement = nil
             selectedParts.removeAll()
@@ -978,6 +1039,7 @@ struct WorkbenchView: View {
 
     private func handleEditShortcut(_ key: String) -> Bool {
         guard canvasFocused, !placingProbe, netLabelPlacement == nil, !showingNetLabelEditor,
+              textPlacement == nil, !showingTextEditor,
               !showingLibrary, editingResistance == nil,
               editingCapacitance == nil, editingTransistor == nil, editingOscillator == nil, importFile == nil else { return false }
         switch key {
@@ -995,7 +1057,10 @@ struct WorkbenchView: View {
             beginPlacement(archive)
         case "delete":
             guard canPasteSelection else { return false }
-            if bench.selectedWireID != nil {
+            if let selectedTextAnnotation {
+                bench.deleteTextAnnotation(selectedTextAnnotation)
+                self.selectedTextAnnotation = nil
+            } else if bench.selectedWireID != nil {
                 bench.removeSelectedWire()
             } else {
                 guard !selectedParts.isEmpty else { return false }
@@ -1010,6 +1075,8 @@ struct WorkbenchView: View {
 
     private func beginPlacement(_ archive: WorkbenchArchive) {
         guard let circuit = try? archive.makeCircuit(), !circuit.parts.isEmpty else { return }
+        textPlacement = nil
+        selectedTextAnnotation = nil
         endProbePlacement()
         var pinLocations: [WorkbenchTerminal: CGPoint] = [:]
         let outlines = circuit.parts.map { part in
@@ -1333,6 +1400,7 @@ struct WorkbenchView: View {
 
 
     private func beginProbePlacement(moving channel: Int? = nil) {
+        textPlacement = nil
         endNetLabelPlacement()
         if placingProbe && channel == nil {
             endProbePlacement()
@@ -1410,6 +1478,59 @@ struct WorkbenchView: View {
         }
     }
 
+    private func openTextEditor(for annotation: WorkbenchTextAnnotation? = nil) {
+        setWiringEnabled(false)
+        placement = nil
+        if let annotation { selectTextAnnotation(annotation.id) }
+        editingTextAnnotation = annotation?.id
+        textDraft = annotation?.content ?? .init()
+        canvasFocused = false
+        showingTextEditor = true
+    }
+
+    private func applyTextAnnotation(_ content: WorkbenchTextAnnotation.Content) {
+        if let editingTextAnnotation {
+            bench.editTextAnnotation(editingTextAnnotation, content: content)
+        } else {
+            textPlacement = content
+        }
+    }
+
+    private func selectTextAnnotation(_ id: UUID) {
+        selectedTextAnnotation = id
+        selectedParts.removeAll()
+        bench.selectWire(nil)
+        canvasFocused = true
+    }
+
+    private func textAnnotationLayer(worldOrigin: CGPoint) -> some View {
+        ForEach(bench.textAnnotations) { annotation in
+            WorkbenchTextAnnotationView(annotation: annotation, origin: worldOrigin, zoom: camera.scale,
+                                        canvasSpace: canvasSpace, isSelected: selectedTextAnnotation == annotation.id,
+                                        select: { selectTextAnnotation(annotation.id) },
+                                        edit: { openTextEditor(for: annotation) },
+                                        move: { bench.moveTextAnnotation(annotation.id, to: $0) },
+                                        duplicate: {
+                                            if let id = bench.duplicateTextAnnotation(annotation.id) {
+                                                selectTextAnnotation(id)
+                                            }
+                                        },
+                                        delete: { bench.deleteTextAnnotation(annotation.id) })
+        }
+        .allowsHitTesting(!bench.wiringEnabled && !placingProbe && netLabelPlacement == nil && textPlacement == nil)
+    }
+
+    private func textPlacementLayer(_ content: WorkbenchTextAnnotation.Content) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(SpatialTapGesture().onEnded { tap in
+                guard let id = bench.addTextAnnotation(content, at: camera.worldPoint(at: tap.location)) else { return }
+                textPlacement = nil
+                selectTextAnnotation(id)
+            })
+            .accessibilityHidden(true)
+    }
+
     private func editNetLabel(_ label: WorkbenchNetLabel? = nil) {
         endNetLabelPlacement()
         editingNetLabel = label?.id
@@ -1418,6 +1539,7 @@ struct WorkbenchView: View {
     }
 
     private func beginNetLabelPlacement(_ name: String, moving: UUID? = nil) {
+        textPlacement = nil
         bench.cancelWire()
         endProbePlacement()
         placement = nil
@@ -1435,21 +1557,40 @@ struct WorkbenchView: View {
                                  worldOrigin: CGPoint) -> some View {
         let junctions = displayedJunctions(movement: movement)
         let highlightedTerminals = bench.netHighlight?.terminals ?? []
+        let parts = Dictionary(uniqueKeysWithValues: bench.parts.map { ($0.id, $0) })
+        let labelsByTerminal = Dictionary(grouping: bench.netLabels, by: \.terminal)
+        let rows = Dictionary(uniqueKeysWithValues: labelsByTerminal.values.flatMap {
+            $0.enumerated().map { ($0.element.id, $0.offset) }
+        })
+
         return ForEach(bench.netLabels) { label in
-            let highlighted = highlightedTerminals.contains(label.terminal)
-            if let point = label.terminal.isJunction ? junctions[label.terminal.pinNumber] : pins[label.terminal] {
-                let row = bench.netLabels.prefix { $0.id != label.id }.filter { $0.terminal == label.terminal }.count
-                let offset = CGFloat(row * 16 + 7)
+            let terminal = label.terminal
+            let highlighted = highlightedTerminals.contains(terminal)
+            if let point = terminal.isJunction ? junctions[terminal.pinNumber] : pins[terminal] {
+                let direction = parts[terminal.partID].map {
+                    NetLabelDirection.pin(terminal.pinNumber, on: $0,
+                                          appearance: bench.componentAppearance,
+                                          turns: bench.rotations[$0.id, default: 0])
+                } ?? .junction
+                let geometry = NetLabelGeometry(direction: direction, row: rows[label.id, default: 0])
+
                 Color.clear
                     .frame(width: 1, height: 1)
-                    .overlay(alignment: .bottomLeading) {
+                    .overlay(alignment: .center) {
+                        Path { path in path.addLines(geometry.leader) }
+                            .stroke(highlighted ? netOutline : Color.accentColor, lineWidth: 1)
+                            .offset(x: 0.5, y: 0.5)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    .overlay(alignment: .center) {
                         HStack(spacing: 2) {
                             Image(systemName: "tag.fill").font(.system(size: 8))
                             Text(label.name).font(.system(size: 10, weight: .medium, design: .monospaced))
                         }
                         .fixedSize()
                         .padding(.horizontal, 3)
-                        .padding(.vertical, 1)
+                        .frame(height: NetLabelGeometry.badgeHeight)
                         .background {
                             if highlighted {
                                 RoundedRectangle(cornerRadius: 3).fill(netGold)
@@ -1461,7 +1602,7 @@ struct WorkbenchView: View {
                             if highlighted { RoundedRectangle(cornerRadius: 3).strokeBorder(netOutline) }
                         }
                         .foregroundStyle(highlighted ? netOutline : Color.accentColor)
-                        .offset(y: -offset)
+                        .contentShape(Rectangle())
                         .onTapGesture(count: 2) { editNetLabel(label) }
                         .contextMenu {
                             Button("Rename Net Label…") { editNetLabel(label) }
@@ -1470,14 +1611,9 @@ struct WorkbenchView: View {
                         }
                         .help("Right-click to rename, move or delete this net label.")
                         .accessibilityLabel("Net label \(label.name)")
-                    }
-                    .overlay(alignment: .bottomLeading) {
-                        Path { path in
-                            path.move(to: CGPoint(x: 0.5, y: 0.5))
-                            path.addLine(to: CGPoint(x: 0.5, y: -offset))
-                        }
-                        .stroke(highlighted ? netOutline : Color.accentColor, lineWidth: 1)
-                        .allowsHitTesting(false)
+                        .rotationEffect(.degrees(geometry.rotation), anchor: geometry.badgeAnchor)
+                        .alignmentGuide(HorizontalAlignment.center) { $0.width * geometry.badgeAnchor.x }
+                        .offset(x: geometry.badgePoint.x, y: geometry.badgePoint.y)
                     }
                     .position(x: point.x - worldOrigin.x, y: point.y - worldOrigin.y)
             }
@@ -1678,7 +1814,11 @@ struct WorkbenchView: View {
             return CGRect(x: mark.position.x - 5, y: mark.position.y - 5, width: 10, height: 10)
         }
         let junctionBounds = junctions.map { CGRect(x: $0.x - 4, y: $0.y - 4, width: 8, height: 8) }
-        let bounds = (parts + routes.map { $0.boundingRect.insetBy(dx: -2, dy: -2) } + junctionBounds + markBounds)
+        let textBounds = bench.textAnnotations.map {
+            CGRect(origin: $0.position, size: WorkbenchTextLayout($0.content).size)
+        }
+        let bounds = (parts + routes.map { $0.boundingRect.insetBy(dx: -2, dy: -2) } +
+                      junctionBounds + markBounds + textBounds)
             .reduce(CGRect.null) { $0.union($1) }
         return bounds.isNull ? nil : bounds
     }
@@ -1702,6 +1842,7 @@ struct WorkbenchView: View {
             guard bench.wireStart != nil else {
                 bench.selectWire(nil)
                 selectedParts.removeAll()
+                selectedTextAnnotation = nil
                 canvasFocused = true
                 return
             }
@@ -1720,6 +1861,7 @@ struct WorkbenchView: View {
                 }
                 .onEnded { value in
                     guard bench.wireStart == nil else { return }
+                    selectedTextAnnotation = nil
                     let box = selectionRectangle(from: camera.worldPoint(at: value.startLocation),
                                                  to: camera.worldPoint(at: value.location))
                     selectedParts = Set(occupiedBounds.keys.filter { id in
@@ -1850,16 +1992,19 @@ struct WorkbenchView: View {
     }
 
     private func selectWire(_ id: Int) {
+        selectedTextAnnotation = nil
         selectedParts.removeAll()
         bench.selectWire(id)
         canvasFocused = true
     }
 
     private func selectPart(_ id: Int, extending: Bool = workbenchShiftPressed) {
+        selectedTextAnnotation = nil
         if extending {
             if selectedParts.remove(id) == nil { selectedParts.insert(id) }
         } else {
             selectedParts = [id]
+            encoderPanels.open(partID: id, in: bench)
         }
         bench.selectWire(nil)
         canvasFocused = true

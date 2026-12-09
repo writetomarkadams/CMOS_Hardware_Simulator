@@ -12,10 +12,54 @@ struct EncoderSliderMotion {
     mutating func recenter() { offset = 0 }
 }
 
+/// The dock remembers which encoder instances were opened independently of canvas selection.
+struct RotaryEncoderPanels {
+    struct Panel: Identifiable {
+        let part: WorkbenchPart
+        let encoder: RotaryEncoder
+        var id: ObjectIdentifier { ObjectIdentifier(encoder) }
+
+        func isPresent(in bench: Workbench) -> Bool {
+            bench.parts.contains { $0.id == part.id && $0.component === encoder }
+        }
+    }
+
+    private var panels: [Panel] = []
+
+    func visible(in bench: Workbench) -> [Panel] {
+        panels.filter { $0.isPresent(in: bench) }
+    }
+
+    mutating func open(partID: Int, in bench: Workbench) {
+        guard let part = bench.parts.first(where: { $0.id == partID }),
+              let encoder = part.component as? RotaryEncoder else { return }
+        let panel = Panel(part: part, encoder: encoder)
+        guard !panels.contains(where: { $0.id == panel.id }) else { return }
+        panels.append(panel)
+    }
+
+    mutating func discardMissing(in bench: Workbench) {
+        panels.removeAll { !$0.isPresent(in: bench) }
+    }
+
+    mutating func close(_ panel: Panel, in bench: Workbench) {
+        bench.setPressed(false, for: panel.encoder)
+        panels.removeAll { $0.id == panel.id }
+    }
+
+    mutating func closeAll(in bench: Workbench) {
+        for panel in panels { bench.setPressed(false, for: panel.encoder) }
+        panels.removeAll()
+    }
+}
+
 struct RotaryEncoderControls: View {
+    static let rowHeight: CGFloat = 36
+
     let part: WorkbenchPart
     let encoder: RotaryEncoder
     let bench: Workbench
+    let close: () -> Void
     @State private var motion = EncoderSliderMotion()
     @State private var milliseconds = RotaryEncoder.defaultInterval * 1_000
 
@@ -60,9 +104,14 @@ struct RotaryEncoderControls: View {
                 }
             Text("ms per transition").font(.caption).foregroundStyle(.secondary)
             Spacer(minLength: 0)
+            Button(action: close) {
+                Image(systemName: "xmark")
+            }
+            .accessibilityLabel("Close controls for \(part.label)")
+            .help("Close encoder controls")
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .frame(height: Self.rowHeight)
         .background(.bar)
         .onAppear { milliseconds = encoder.transitionInterval * 1_000 }
         .onChange(of: encoder.transitionInterval) { _, interval in milliseconds = interval * 1_000 }

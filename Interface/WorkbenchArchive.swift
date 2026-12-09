@@ -115,6 +115,7 @@ struct WorkbenchArchive: Codable, FileDocument {
     let junctions: [Int: CGPoint]
     let netLabels: [WorkbenchNetLabel]?
     let schematicMarks: [SchematicMark]?
+    let textAnnotations: [WorkbenchTextAnnotation]?
     private let scopeProbes: [Int: ScopeProbe]?
 
     init(bench: Workbench, partIDs: Set<Int>? = nil, wires: [WorkbenchWire]? = nil,
@@ -131,6 +132,7 @@ struct WorkbenchArchive: Codable, FileDocument {
         netLabels = labels.isEmpty ? nil : labels
         version = labels.isEmpty ? 2 : 3
         schematicMarks = partIDs == nil && !bench.schematicMarks.isEmpty ? bench.schematicMarks : nil
+        textAnnotations = partIDs == nil && !bench.textAnnotations.isEmpty ? bench.textAnnotations : nil
         scopeProbes = partIDs == nil && !bench.scopeProbes.isEmpty ? bench.scopeProbes : nil
         parts = try bench.parts.filter { partIDs?.contains($0.id) ?? true }.map { part in
             Part(id: part.id, name: part.name, chipNumber: part.chipNumber,
@@ -159,6 +161,10 @@ struct WorkbenchArchive: Codable, FileDocument {
 
     func makeCircuit() throws -> Circuit {
         guard (1...3).contains(version) else { throw ArchiveError.unsupportedVersion }
+        let annotations = textAnnotations ?? []
+        guard Set(annotations.map(\.id)).count == annotations.count,
+              annotations.allSatisfy({ $0.content.isValid && WorkbenchTextAnnotation.supportsPosition($0.position) })
+        else { throw ArchiveError.invalidCircuit }
         var circuit = Circuit()
         var packages: [Int: (kind: MultiUnitChip, chip: any LogicComponent, units: Set<Int>)] = [:]
         var seenParts: [Int: WorkbenchPart] = [:]

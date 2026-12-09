@@ -4090,3 +4090,17 @@ clock archives retained their recorded SHA-256 hashes.
 
 On 4 December 2026 the owner confirmed manual acceptance of Phase S.2
 and reaffirmed acceptance of the rotary encoder slider interaction.
+
+## Phase WB.1 — Net label alignment
+
+On 9 December 2026 the owner confirmed manual acceptance with all 13 tests passing. WB.1 aligns existing net labels to their attachment points without changing electrical connectivity or the archive schema. The native ARM64 Debug build and 45 focused automated tests passed during WB.1 verification. The clock Golden Master retained its SHA-256.
+
+## Phase WB.2 — Persistent rotary encoder controls
+
+On 9 December 2026 the owner confirmed manual acceptance with all 19 tests passing. Docked encoder controls keep their instance identity across selection and ordinary edits. Explicit closure, encoder deletion and document replacement remove obsolete controls. WB.2 passed the native ARM64 Debug build and 42 focused tests. The clock Golden Master retained its SHA-256.
+
+## Phase WB.3 — Workbench text annotations
+
+On 9 December 2026 the owner confirmed manual acceptance with all 19 tests passing. Workbench notes support multiline text, size, colour and regular, bold or italic styles. The notes are included in Fit Circuit and stay independent of electrical connections. The optional archive field preserves annotation identity and formatting, and older archives without notes still open normally. WB.3 passed the native ARM64 Debug build and 49 focused tests.
+
+This completes manual acceptance of all three Workbench phases. WB.1 passed 13/13, WB.2 passed 19/19 and WB.3 passed 19/19.

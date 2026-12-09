@@ -56,6 +56,90 @@ struct RotaryEncoderTests {
         }
     }
 
+    @Test func panelsStayWithEachEncoderThroughSelectionAndEdits() throws {
+        let fixture = Fixture()
+        let bench = fixture.bench
+        let other = RotaryEncoder()
+        bench.add("Other encoder", component: other)
+        let otherID = try #require(bench.parts.last?.id)
+        bench.setEncoderInterval(0.008, for: fixture.encoder)
+
+        var panels = RotaryEncoderPanels()
+        panels.open(partID: fixture.id, in: bench)
+        panels.open(partID: fixture.id, in: bench)
+        panels.open(partID: fixture.groundID, in: bench)
+        #expect(panels.visible(in: bench).count == 1)
+
+        bench.select(fixture.terminal(.a))
+        bench.cancelWire()
+        bench.rotatePart(fixture.id, by: 1)
+        bench.undo()
+        bench.redo()
+        panels.discardMissing(in: bench)
+        let original = try #require(panels.visible(in: bench).first)
+        #expect(original.encoder === fixture.encoder)
+        #expect(original.encoder.transitionInterval == 0.008)
+
+        panels.open(partID: otherID, in: bench)
+        #expect(panels.visible(in: bench).map(\.part.id) == [fixture.id, otherID])
+        bench.setPressed(true, for: original.encoder)
+        panels.close(original, in: bench)
+        #expect(!fixture.encoder.isPressed)
+        #expect(panels.visible(in: bench).first?.encoder === other)
+
+        panels.open(partID: fixture.id, in: bench)
+        #expect(panels.visible(in: bench).last?.encoder === fixture.encoder)
+        #expect(fixture.encoder.transitionInterval == 0.008)
+        panels.closeAll(in: bench)
+        #expect(panels.visible(in: bench).isEmpty)
+    }
+
+    @Test func deletingEncoderClosesItsPanelWithoutReopeningOnUndo() throws {
+        let fixture = Fixture()
+        let bench = fixture.bench
+        var panels = RotaryEncoderPanels()
+        panels.open(partID: fixture.id, in: bench)
+        bench.setPressed(true, for: fixture.encoder)
+        bench.removePart(fixture.id)
+        #expect(panels.visible(in: bench).isEmpty)
+        panels.discardMissing(in: bench)
+        bench.undo()
+        #expect(bench.parts.contains { $0.component === fixture.encoder })
+        #expect(!fixture.encoder.isPressed)
+        #expect(panels.visible(in: bench).isEmpty)
+        panels.open(partID: fixture.id, in: bench)
+        bench.redo()
+        panels.discardMissing(in: bench)
+        #expect(panels.visible(in: bench).isEmpty)
+    }
+
+    @Test func openingArchiveWithSamePartIDDoesNotRetargetPanel() throws {
+        let fixture = Fixture()
+        let bench = fixture.bench
+        let archive = try WorkbenchArchive(bench: bench)
+        var panels = RotaryEncoderPanels()
+        panels.open(partID: fixture.id, in: bench)
+
+        #expect(try bench.open(archive, permitsReplacing: { false }) == false)
+        #expect(panels.visible(in: bench).first?.encoder === fixture.encoder)
+        #expect(try bench.open(archive))
+        let replacement = try #require(bench.parts.first { $0.id == fixture.id })
+        #expect(replacement.component !== fixture.encoder)
+        #expect(panels.visible(in: bench).isEmpty)
+        panels.closeAll(in: bench)
+
+        panels.open(partID: fixture.id, in: bench)
+        bench.undo()
+        panels.discardMissing(in: bench)
+        #expect(panels.visible(in: bench).isEmpty)
+        bench.redo()
+        #expect(panels.visible(in: bench).isEmpty)
+        panels.open(partID: fixture.id, in: bench)
+        bench.clear()
+        panels.discardMissing(in: bench)
+        #expect(panels.visible(in: bench).isEmpty)
+    }
+
     @Test("Slider movement queues every detent in order and recentring emits no edges")
     func sliderQueueAndScope() {
         let fixture = Fixture()

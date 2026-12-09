@@ -330,6 +330,50 @@ struct WirePlacementTests {
         #expect(bench.circuitNet(at: a) !== bench.circuitNet(at: c))
     }
 
+    @Test(arguments: [ComponentAppearance.schematic, .physicalDIP])
+    func netLabelAlignmentFollowsBothCounterPinSidesAndQuarterTurns(appearance: ComponentAppearance) throws {
+        let bench = Workbench(timeSource: { 0 })
+        bench.setComponentAppearance(appearance)
+        let id = add(CD4510(), in: bench, at: point(400, 300))
+        let part = try #require(bench.parts.first)
+        // Both sides use pins whose lead points the same way in the two appearances.
+        let leftPin = 1
+        let rightPin = 2
+        let rightNumber = appearance == .physicalDIP ? 16 : rightPin
+        let left = [NetLabelDirection.left, .up, .right, .down]
+        let right = [NetLabelDirection.right, .down, .left, .up]
+
+        for turns in 0..<4 {
+            #expect(NetLabelDirection.pin(leftPin, on: part, appearance: appearance, turns: turns) == left[turns])
+            #expect(NetLabelDirection.pin(rightNumber, on: part, appearance: appearance, turns: turns) == right[turns])
+        }
+        #expect(bench.placeNetLabel("PRESET", at: .terminal(pin(id, leftPin))))
+        let terminal = try #require(bench.netLabels.first?.terminal)
+        #expect(terminal == pin(id, leftPin))
+        #expect(try location(terminal, in: bench) == location(pin(id, leftPin), in: bench))
+    }
+
+    @Test func netLabelLeaderJoinsBadgeAndClearsAdjacentPins() {
+        let cases: [(NetLabelDirection, CGPoint, Double)] = [
+            (.left, point(-12, 0), 0), (.right, point(12, 0), 0),
+            (.up, point(0, -12), 90), (.down, point(0, 12), 90),
+            (.junction, point(12, -12), 0)
+        ]
+
+        for (direction, endpoint, rotation) in cases {
+            let first = NetLabelGeometry(direction: direction, row: 0)
+            let second = NetLabelGeometry(direction: direction, row: 1)
+            #expect(first.leader.first == .zero)
+            #expect(first.leader.last == endpoint)
+            #expect(first.badgePoint == endpoint)
+            #expect(first.rotation == rotation)
+            #expect(second.leader.first == .zero)
+            #expect(second.leader.last == second.badgePoint)
+            #expect(hypot(second.badgePoint.x - endpoint.x, second.badgePoint.y - endpoint.y) >
+                    NetLabelGeometry.badgeHeight)
+        }
+    }
+
     @Test func legacyArchiveAndImportedWireNamesKeepExistingConnectivity() throws {
         let bench = Workbench(timeSource: { 0 })
         let a = try input(at: point(180, 300), in: bench)

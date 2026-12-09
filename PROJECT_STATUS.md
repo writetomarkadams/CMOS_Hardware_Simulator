@@ -42,6 +42,18 @@ The macOS app includes an AppIcon asset in Debug and Release. The built app keep
 - Wiring can start and end at pins, unambiguous segments and existing junctions. An independent crossing remains electrically separate. Segment splits preserve route connectivity and remap existing scope probes. Cancelling leaves the circuit intact, and Undo/Redo treats a completed branch as one edit.
 - Prior acceptance recorded 473 automated passes and the owner's manual net-label acceptance. The publication candidate passed 38 focused native ARM64 Debug tests covering wire placement, oscilloscope behavior, Workbench documents and selection.
 
+### Phase WB.1 — Net label alignment
+
+On 9 December 2026 the owner confirmed **13/13 manual acceptance tests passed**. Net labels align with their saved pin, wire or junction in both Workbench views, including on rotated parts. [Phase WB.1 acceptance](docs/history/PHASE_HISTORY.md#phase-wb1--net-label-alignment)
+
+### Phase WB.2 — Persistent rotary encoder controls
+
+On 9 December 2026 the owner confirmed **19/19 manual acceptance tests passed**. Encoder controls stay docked independently of component selection and close when their encoder leaves the circuit. [Phase WB.2 acceptance](docs/history/PHASE_HISTORY.md#phase-wb2--persistent-rotary-encoder-controls)
+
+### Phase WB.3 — Workbench text annotations
+
+On 9 December 2026 the owner confirmed **19/19 manual acceptance tests passed**. Workbench text annotations support formatting, movement, editing and undo in both views. Native archives preserve their IDs, positions and formatting in the optional `textAnnotations` field. [Phase WB.3 acceptance](docs/history/PHASE_HISTORY.md#phase-wb3--workbench-text-annotations)
+
 ### Phase S.2 — Oscilloscope waveform zoom and navigation
 
 - The owner confirmed manual acceptance of Phase S.2 and reaffirmed acceptance of the rotary encoder slider interaction on 4 December 2026.
