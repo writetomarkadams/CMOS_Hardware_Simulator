@@ -4104,3 +4104,11 @@ On 9 December 2026 the owner confirmed manual acceptance with all 19 tests passi
 On 9 December 2026 the owner confirmed manual acceptance with all 19 tests passing. Workbench notes support multiline text, size, colour and regular, bold or italic styles. The notes are included in Fit Circuit and stay independent of electrical connections. The optional archive field preserves annotation identity and formatting, and older archives without notes still open normally. WB.3 passed the native ARM64 Debug build and 49 focused tests.
 
 This completes manual acceptance of all three Workbench phases. WB.1 passed 13/13, WB.2 passed 19/19 and WB.3 passed 19/19.
+
+## Phase WB.4 — Net label autocomplete and duplication
+
+The owner formally accepted WB.4 with all **18 manual acceptance tests passing**. The native ARM64 Debug build and **38 focused automated tests** passed. The tests covered filtering, exact-name selection, case-sensitive connectivity, duplication and cancellation, undo and redo, archive persistence, and the existing label alignment.
+
+WB.4 build verification preserved all **39 circuit archives**. During the acceptance checkpoint, all archives were preserved as found. The current `dCircuit.chipsim` differs from its earlier build-verification checksum. The SHA-256 of `261209_rotary_clock_1Hz_GM.chipsim` remains `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54`.
+
+The next planned Workbench phases are **WB.5 — Oscilloscope capture export** and **WB.6 — Electrical rule checking**. The standalone logic probe is deferred. Live pin inspection remains in the backlog.

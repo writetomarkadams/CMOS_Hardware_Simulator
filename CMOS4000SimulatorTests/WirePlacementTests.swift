@@ -374,6 +374,67 @@ struct WirePlacementTests {
         }
     }
 
+    @Test func netLabelSuggestionsKeepExactAndCaseDistinctNames() {
+        let names = NetLabelNameSuggestions(["CLOCK", "Clock", "CLOCK", "CLK_STEP", "POR"])
+        #expect(Set(names.matching("")) == ["CLOCK", "Clock", "CLK_STEP", "POR"])
+        #expect(names.matching("").count == 4)
+        #expect(Set(names.matching("  cLoC ")) == ["CLOCK", "Clock"])
+        #expect(names.matching("step") == ["CLK_STEP"])
+        #expect(names.matching("unknown").isEmpty)
+        #expect(names.nameToSubmit("clock", selected: nil) == "clock")
+        #expect(!names.isExisting("clock"))
+        #expect(names.isExisting("CLOCK"))
+        #expect(names.nameToSubmit("clock", selected: "Clock") == "Clock")
+        #expect(names.nameToSubmit("clock", selected: "CLOCK") == "CLOCK")
+        #expect(names.nameToSubmit(" NEW_NAME ", selected: "CLOCK") == "NEW_NAME")
+        #expect(names.nameToSubmit(" \n ", selected: nil) == nil)
+        #expect(names.nameToSubmit("NET\nOTHER", selected: nil) == nil)
+    }
+
+    @Test func duplicatedNetLabelPreservesOriginalThroughPlacementHistoryAndArchive() throws {
+        let bench = Workbench(timeSource: { 0 })
+        let source = try input(at: point(180, 220), in: bench)
+        let left = try input(at: point(180, 300), in: bench)
+        let right = try input(at: point(580, 300), in: bench)
+        let independent = try input(at: point(180, 400), in: bench)
+        wire(left, right, in: bench)
+        #expect(bench.placeNetLabel("  Clock  ", at: .terminal(source)))
+        #expect(bench.placeNetLabel("clock", at: .terminal(independent)))
+        let original = try #require(bench.netLabels.first)
+        let revision = bench.circuitRevision
+        let archiveBefore = try WorkbenchArchive(bench: bench).encoded()
+
+        // Closing the placement request before clicking a target leaves history and wiring intact.
+        let abandoned = NetLabelPlacement(name: original.name)
+        #expect(abandoned.name == "Clock" && abandoned.moving == nil)
+        #expect(bench.circuitRevision == revision)
+        #expect(try WorkbenchArchive(bench: bench).encoded() == archiveBefore)
+
+        let duplicate = NetLabelPlacement(name: original.name)
+        let target = try #require(try wireTarget(at: point(380, 300), in: bench))
+        #expect(duplicate.place(at: target, in: bench))
+        let added = try #require(bench.netLabels.last)
+        #expect(added.name == original.name && added.id != original.id && added.terminal.isJunction)
+        #expect(bench.netLabels.first == original)
+        #expect(bench.circuitNet(at: source) === bench.circuitNet(at: right))
+        #expect(bench.circuitNet(at: source) !== bench.circuitNet(at: independent))
+
+        bench.undo()
+        #expect(try WorkbenchArchive(bench: bench).encoded() == archiveBefore)
+        bench.redo()
+        #expect(bench.netLabels.last == added)
+
+        let reopened = Workbench(timeSource: { 0 })
+        try reopened.open(JSONDecoder().decode(WorkbenchArchive.self, from: WorkbenchArchive(bench: bench).encoded()))
+        #expect(reopened.netLabels == bench.netLabels)
+        #expect(reopened.circuitNet(at: source) === reopened.circuitNet(at: left))
+        #expect(reopened.circuitNet(at: source) !== reopened.circuitNet(at: independent))
+        #expect(duplicate.place(at: .terminal(added.terminal), in: reopened))
+        #expect(duplicate.place(at: .terminal(right), in: reopened))
+        #expect(Set(reopened.netLabels.map(\.id)).count == 5)
+        #expect(reopened.netLabels.first == original)
+    }
+
     @Test func legacyArchiveAndImportedWireNamesKeepExistingConnectivity() throws {
         let bench = Workbench(timeSource: { 0 })
         let a = try input(at: point(180, 300), in: bench)

@@ -54,6 +54,18 @@ On 9 December 2026 the owner confirmed **19/19 manual acceptance tests passed**.
 
 On 9 December 2026 the owner confirmed **19/19 manual acceptance tests passed**. Workbench text annotations support formatting, movement, editing and undo in both views. Native archives preserve their IDs, positions and formatting in the optional `textAnnotations` field. [Phase WB.3 acceptance](docs/history/PHASE_HISTORY.md#phase-wb3--workbench-text-annotations)
 
+### Phase WB.4 — Net label autocomplete and duplication
+
+The owner formally accepted WB.4 with **18/18 manual acceptance tests passed**. The native ARM64 Debug build passed, along with all **38 focused automated tests**. Workbench suggestions preserve exact label spelling and case-sensitive net names. Duplication uses existing placement, with a new label identity and undo and redo support.
+
+WB.4 build verification preserved all **39 circuit archives**. During the acceptance checkpoint, all archives were preserved as found. The current `dCircuit.chipsim` differs from its earlier build-verification checksum. The SHA-256 of `261209_rotary_clock_1Hz_GM.chipsim` remains `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54`. [Phase WB.4 acceptance](docs/history/PHASE_HISTORY.md#phase-wb4--net-label-autocomplete-and-duplication)
+
+### Workbench roadmap
+
+- **WB.5** — Oscilloscope capture export.
+- **WB.6** — Electrical rule checking.
+- Standalone logic probe is deferred. Live pin inspection remains in the backlog.
+
 ### Phase S.2 — Oscilloscope waveform zoom and navigation
 
 - The owner confirmed manual acceptance of Phase S.2 and reaffirmed acceptance of the rotary encoder slider interaction on 4 December 2026.

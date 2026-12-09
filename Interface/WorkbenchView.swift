@@ -79,11 +79,6 @@ struct WorkbenchView: View {
     @State private var textDraft = WorkbenchTextAnnotation.Content()
     @State private var textPlacement: WorkbenchTextAnnotation.Content?
 
-    private struct NetLabelPlacement {
-        let name: String
-        let moving: UUID?
-    }
-
     @FocusState private var canvasFocused: Bool
     @GestureState private var dragPreview: Workbench.Movement?
     @State private var optionPressed = false
@@ -162,21 +157,10 @@ struct WorkbenchView: View {
                 catch { return }
             }
         }
-        .alert(editingNetLabel == nil ? "Add Net Label" : "Rename Net Label", isPresented: $showingNetLabelEditor) {
-            TextField("Net name", text: $netLabelName)
-            Button("Cancel", role: .cancel) {}
-            Button(editingNetLabel == nil ? "Place" : "Rename") {
-                if let id = editingNetLabel {
-                    if !bench.renameNetLabel(id, to: netLabelName) {
-                        netLabelMessage = "Could not rename the net label"
-                    }
-                } else if let name = WorkbenchNetLabel.normalizedName(netLabelName) {
-                    beginNetLabelPlacement(name)
-                }
-            }
-            .disabled(WorkbenchNetLabel.normalizedName(netLabelName) == nil)
-        } message: {
-            Text("Matching names connect electrically in this circuit. Names are case-sensitive.")
+        .sheet(isPresented: $showingNetLabelEditor, onDismiss: { canvasFocused = true }) {
+            WorkbenchNetLabelEditor(isRenaming: editingNetLabel != nil,
+                                    suggestions: NetLabelNameSuggestions(bench.netLabels.map(\.name)),
+                                    apply: submitNetLabelName, name: $netLabelName)
         }
         .navigationTitle("Circuit Workbench — \(bench.documentFilename)")
         .focusedSceneValue(\.workbenchActions, commands)
@@ -463,13 +447,13 @@ struct WorkbenchView: View {
                 setWiringEnabled(false)
             }
             .keyboardShortcut("v", modifiers: [])
-            .disabled(showingTextEditor)
+            .disabled(showingTextEditor || showingNetLabelEditor)
             .accessibilityAddTraits(bench.wiringEnabled || placingProbe ? [] : .isSelected)
             stripButton("Wire", icon: "point.topleft.down.to.point.bottomright.curvepath", active: bench.wiringEnabled) {
                 setWiringEnabled(true)
             }
             .keyboardShortcut("w", modifiers: [])
-            .disabled(showingTextEditor)
+            .disabled(showingTextEditor || showingNetLabelEditor)
             .accessibilityAddTraits(bench.wiringEnabled ? .isSelected : [])
             wireColourMenu
             stripButton("Probe", icon: "eyedropper", active: placingProbe) { beginProbePlacement() }
@@ -480,7 +464,7 @@ struct WorkbenchView: View {
             Divider()
             stripButton("Add Part…", icon: "plus") { showingLibrary = true }
                 .keyboardShortcut("a", modifiers: [])
-                .disabled(showingLibrary || showingTextEditor)
+                .disabled(showingLibrary || showingTextEditor || showingNetLabelEditor)
             stripButton("Rotate Clockwise", icon: "rotate.right") { rotateSelected(1) }
                 .disabled(commands?.canRotate != true)
             Divider()
@@ -614,7 +598,7 @@ struct WorkbenchView: View {
                 Button("Cancel") { textPlacement = nil }
                     .controlSize(.mini)
             } else if let netLabelPlacement {
-                Text(netLabelMessage ?? "Place \(netLabelPlacement.name) on a pin, wire or junction")
+                Text(netLabelMessage ?? "Place \(netLabelPlacement.name) on a pin, wire or junction · Esc to cancel")
                     .lineLimit(1)
                 Button("Cancel", action: endNetLabelPlacement)
                     .controlSize(.mini)
@@ -1535,7 +1519,18 @@ struct WorkbenchView: View {
         endNetLabelPlacement()
         editingNetLabel = label?.id
         netLabelName = label?.name ?? ""
+        canvasFocused = false
         showingNetLabelEditor = true
+    }
+
+    private func submitNetLabelName(_ name: String) {
+        if let editingNetLabel {
+            if !bench.renameNetLabel(editingNetLabel, to: name) {
+                netLabelMessage = "Could not rename the net label"
+            }
+        } else {
+            beginNetLabelPlacement(name)
+        }
     }
 
     private func beginNetLabelPlacement(_ name: String, moving: UUID? = nil) {
@@ -1607,6 +1602,7 @@ struct WorkbenchView: View {
                         .contextMenu {
                             Button("Rename Net Label…") { editNetLabel(label) }
                             Button("Move Net Label") { beginNetLabelPlacement(label.name, moving: label.id) }
+                            Button("Duplicate Net Label") { beginNetLabelPlacement(label.name) }
                             Button("Delete Net Label", role: .destructive) { bench.removeNetLabel(label.id) }
                         }
                         .help("Right-click to rename, move or delete this net label.")
@@ -1644,7 +1640,7 @@ struct WorkbenchView: View {
                     netLabelMessage = "Choose an unambiguous pin, wire segment or junction"
                     return
                 }
-                if bench.placeNetLabel(placement.name, at: target, moving: placement.moving) {
+                if placement.place(at: target, in: bench) {
                     endNetLabelPlacement()
                 } else {
                     netLabelMessage = "Could not place the net label"
