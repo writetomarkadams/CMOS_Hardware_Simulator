@@ -4,7 +4,7 @@
 **Platform:** macOS / SwiftUI / Xcode  
 **Repository:** https://github.com/writetomarkadams/CMOS_Hardware_Simulator  
 **Branch:** main  
-**Last updated:** 4 December 2026\
+**Last updated:** 9 December 2026\
 **Project root:** /Users/mark.adams/Documents/GitHub/CMOS_Hardware_Simulator
 
 Use this project root for all development. Leave the previous project location untouched.
@@ -60,9 +60,16 @@ The owner formally accepted WB.4 with **18/18 manual acceptance tests passed**. 
 
 WB.4 build verification preserved all **39 circuit archives**. During the acceptance checkpoint, all archives were preserved as found. The current `dCircuit.chipsim` differs from its earlier build-verification checksum. The SHA-256 of `261209_rotary_clock_1Hz_GM.chipsim` remains `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54`. [Phase WB.4 acceptance](docs/history/PHASE_HISTORY.md#phase-wb4--net-label-autocomplete-and-duplication)
 
+### Oscilloscope checkpoint — WB.5, WB.5A and WB.5B
+
+- **WB.5 — Capture export.** 28 focused automated tests passed. Clipboard integration was demonstrated in ChatGPT. The full 22-item manual checklist awaits formal confirmation.
+- **WB.5A — Status refinement.** 19 focused automated tests and 12/12 manual acceptance tests passed.
+- **WB.5B — Analogue sampling resolution.** 60 focused automated tests and 10/10 manual acceptance tests passed. In the 10 kΩ / 1 µF fixture, each 96 ms charge and discharge trace increased from 8 to 248 samples. The maximum sample gap fell from 16 ms to 0.391 ms and the maximum observed plotting error from 370 mV to 0.92 mV. Electrical behaviour and digital acquisition were preserved.
+- Additional samples are read-only evaluations of supported standalone grounded RC trajectories. The analogue trigger still interpolates between settled samples, so its time marker can be offset from the crossing in the denser displayed trace. See the [sampling and trigger limitations](docs/history/PHASE_HISTORY.md#phase-wb5b--analogue-oscilloscope-sampling-resolution).
+- Golden Master verification passed. `261209_rotary_clock_1Hz_GM.chipsim` matched SHA-256 `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54` and passed 61 rising edges at its saved 1 Hz on a disposable copy, including the first minute carry.
+
 ### Workbench roadmap
 
-- **WB.5** — Oscilloscope capture export.
 - **WB.6** — Electrical rule checking.
 - Standalone logic probe is deferred. Live pin inspection remains in the backlog.
 

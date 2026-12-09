@@ -32,11 +32,24 @@ struct ScopeSample: Equatable {
     let value: ScopeValue
 }
 
+struct ScopeSignalIdentity: Equatable {
+    let probe: ScopeProbe
+    let endpoint: String
+    let netLabels: [String]
+}
+
+enum ScopeSignalProvenance: Equatable {
+    case identified(ScopeSignalIdentity)
+    case unavailable
+    case mixed
+}
+
 struct ScopeHistory {
     private let capacity: Int
     private var samples: [ScopeSample] = []
     private var head = 0
     private var lastEviction: Double?
+    private(set) var provenance: ScopeSignalProvenance?
 
     init(capacity: Int = 8192) {
         precondition(capacity > 0)
@@ -56,9 +69,13 @@ struct ScopeHistory {
 
     var last: ScopeSample? { samples.isEmpty ? nil : sample(at: samples.count - 1) }
 
-    mutating func append(_ sample: ScopeSample) {
+    mutating func append(_ sample: ScopeSample, identity: ScopeSignalIdentity? = nil) {
+        if let last, sample.time < last.time { return }
+        let incoming = identity.map(ScopeSignalProvenance.identified) ?? .unavailable
+        // A constant trace can cross a probe remap without adding a new sample.
+        // Avoid attributing that retained history to either source.
+        provenance = provenance.map { $0 == incoming ? incoming : .mixed } ?? incoming
         if let last {
-            guard sample.time >= last.time else { return }
             if case .logic = sample.value, sample.value == last.value { return }
             if sample == last { return }
         }
@@ -94,14 +111,23 @@ final class Oscilloscope {
     enum AcquisitionMode: String, CaseIterable { case auto = "Auto", normal = "Normal", single = "Single" }
     enum TriggerStatus: String { case armed = "Armed", triggered = "Triggered", stopped = "Stopped" }
 
+    struct TriggerSettings: Equatable {
+        let mode: AcquisitionMode
+        let channel: Int
+        let edge: TriggerEdge
+        let voltage: Double?
+    }
+
     struct Trigger: Equatable {
         let time: Double
         let window: ClosedRange<Double>
+        let settings: TriggerSettings
     }
 
     struct TriggeredCapture: Equatable {
         let trigger: Trigger
         let traces: [[ScopeSample]]
+        let provenance: [ScopeSignalProvenance?]
         let missingPreTriggerChannels: Set<Int>
         let capacityLimitedChannels: Set<Int>
     }
@@ -219,14 +245,57 @@ final class Oscilloscope {
         }
     }
 
-    func capture(at timestamp: Double, value: (Int) -> ScopeValue?) {
+    /// Record physical observations between settlements without advancing the trigger
+    /// or reading any other channel. The regular capture still owns both operations.
+    func recordRCInterval(channel: Int, from start: Double, to end: Double,
+                          trajectory: GroundedRCSystem.Trajectory, settledValue: ScopeValue?,
+                          identity: ScopeSignalIdentity?) {
+        let duration = end - start
+        let tau = trajectory.timeConstant
+        guard running, duration.isFinite, duration > 0, start >= time,
+              tau.isFinite, tau > 0, trajectory.initial.isFinite, trajectory.target.isFinite,
+              trajectory.initial != trajectory.target else { return }
+
+        let acquisitionSpan = pendingTrigger.map { $0.window.upperBound - $0.window.lowerBound } ?? span
+        let windowSpacing = acquisitionSpan / 256
+        let knee = min(duration, 8 * tau)
+
+        func record(_ offset: Double) {
+            let timestamp = start + offset
+            guard start < timestamp, timestamp < end else { return }
+            histories[channel].append(ScopeSample(time: timestamp,
+                value: .voltage(trajectory.voltage(after: timestamp - start))), identity: identity)
+        }
+
+        func fill(from lower: Double, to upper: Double, spacing: Double, limit: Int) {
+            guard lower < upper else { return }
+            let divisions = Int(min(Double(limit), max(1, ceil((upper - lower) / spacing))))
+            for index in 1..<divisions {
+                record(lower + (upper - lower) * (Double(index) / Double(divisions)))
+            }
+        }
+
+        // Resolve the steep portion against τ and the rest against the acquisition window.
+        // Cap work even when a single simulation advance spans many acquisition windows.
+        fill(from: 0, to: knee, spacing: min(windowSpacing, tau / 16), limit: 256)
+        record(knee)
+        fill(from: knee, to: duration, spacing: windowSpacing, limit: 256)
+
+        let leftLimit = trajectory.voltage(after: duration)
+        if case .voltage(let after) = settledValue, abs(leftLimit - after) <= 1e-12 { return }
+        // Preserve the approach right up to a source discontinuity or loss of a valid voltage.
+        histories[channel].append(ScopeSample(time: end, value: .voltage(leftLimit)), identity: identity)
+    }
+
+    func capture(at timestamp: Double, identities: [Int: ScopeSignalIdentity] = [:],
+                 value: (Int) -> ScopeValue?) {
         guard running, timestamp.isFinite, timestamp >= time else { return }
         var currentTriggerSample: ScopeSample?
         for channel in histories.indices {
             guard let reading = value(channel) else { continue }
             if case .voltage(let volts) = reading, !volts.isFinite { continue }
             let sample = ScopeSample(time: timestamp, value: reading)
-            histories[channel].append(sample)
+            histories[channel].append(sample, identity: identities[channel])
             if channel == triggerChannel { currentTriggerSample = sample }
         }
         time = timestamp
@@ -239,7 +308,11 @@ final class Oscilloscope {
             let start = crossing - span * Self.preTriggerFraction
             let end = crossing + span * (1 - Self.preTriggerFraction)
             if start.isFinite, end.isFinite {
-                pendingTrigger = Trigger(time: crossing, window: start...end)
+                let voltage: Double?
+                if case .voltage = currentTriggerSample.value { voltage = triggerVoltage } else { voltage = nil }
+                pendingTrigger = Trigger(time: crossing, window: start...end,
+                                         settings: TriggerSettings(mode: acquisitionMode, channel: triggerChannel,
+                                                                   edge: triggerEdge, voltage: voltage))
                 revision &+= 1
             }
         }
@@ -271,6 +344,7 @@ final class Oscilloscope {
         }
         let limited = histories.indices.filter { histories[$0].lostHistory(before: start) }
         completedCapture = TriggeredCapture(trigger: trigger, traces: histories.map { $0.visible(in: trigger.window) },
+                                            provenance: histories.map(\.provenance),
                                             missingPreTriggerChannels: Set(missing),
                                             capacityLimitedChannels: Set(limited))
         pendingTrigger = nil
@@ -285,6 +359,11 @@ final class Oscilloscope {
 
     func samples(channel: Int, in window: ClosedRange<Double>) -> [ScopeSample] {
         histories[channel].visible(in: window)
+    }
+
+    func displayedProvenance(channel: Int) -> ScopeSignalProvenance? {
+        if let displayedCapture { return displayedCapture.provenance[channel] }
+        return histories[channel].provenance
     }
 
     func displayedSamples(channel: Int) -> [ScopeSample] {

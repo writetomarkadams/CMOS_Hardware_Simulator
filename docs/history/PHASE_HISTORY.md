@@ -4112,3 +4112,25 @@ The owner formally accepted WB.4 with all **18 manual acceptance tests passing**
 WB.4 build verification preserved all **39 circuit archives**. During the acceptance checkpoint, all archives were preserved as found. The current `dCircuit.chipsim` differs from its earlier build-verification checksum. The SHA-256 of `261209_rotary_clock_1Hz_GM.chipsim` remains `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54`.
 
 The next planned Workbench phases are **WB.5 — Oscilloscope capture export** and **WB.6 — Electrical rule checking**. The standalone logic probe is deferred. Live pin inspection remains in the backlog.
+
+## Phase WB.5 — Oscilloscope capture export
+
+The Workbench can copy a capture as an image or save it as PNG. Export uses the current displayed trace, viewport, trigger and cursor settings, and channel provenance. All 28 focused automated tests passed. Clipboard integration was demonstrated successfully in ChatGPT. The full 22-item manual acceptance checklist awaits formal confirmation.
+
+## Phase WB.5A — Oscilloscope status refinement
+
+The scope presents acquisition, trigger and held-capture state separately, with consistent status indicators when docked or in a separate window. All 19 focused automated tests and 12/12 manual acceptance tests passed.
+
+## Phase WB.5B — Analogue oscilloscope sampling resolution
+
+The oscilloscope now evaluates the existing analytical RC trajectory between settled readings for probed standalone grounded RC nodes. The acquisition window and RC time constant determine the spacing, with a cap on per-interval work and the existing history capacity. Electrical behaviour, CD40106 switching and digital acquisition were preserved.
+
+In the 10 kΩ / 1 µF fixture, each 96 ms charge and discharge trace increased from 8 to 248 samples. The maximum gap dropped from 16 ms to 0.391 ms, and the maximum observed plotting error dropped from 370 mV to 0.92 mV. The original push button clamps the capacitor directly to ground. The exponential discharge test drove the same resistor to 0 V in memory.
+
+Extra sampling applies to the existing standalone model with one ground-referenced capacitor and resistors driven from definite levels. Open resistor legs can be ignored when another leg supplies a definite drive. Clamp, floating return, undefined source, coupled nodes, extra capacitors and unsupported loads receive no extrapolated trajectory. The analogue trigger still interpolates between settled samples, so its marker can be offset from the threshold crossing on the denser trace.
+
+All 60 focused automated tests and 10/10 manual acceptance tests passed.
+
+### End-of-day Golden Master verification
+
+`261209_rotary_clock_1Hz_GM.chipsim` matched SHA-256 `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54` and passed 61 rising edges at its saved 1 Hz on a disposable copy, including the first minute carry. The original circuit archive was preserved. WB.6 remains planned.

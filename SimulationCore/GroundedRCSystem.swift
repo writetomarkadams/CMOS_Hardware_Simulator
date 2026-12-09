@@ -17,6 +17,17 @@ final class GroundedRCSystem: TimingSystem {
 
     typealias SchmittInput = (chip: CD40106, pin: Int)
 
+    /// Value snapshot for one interval with settled, constant sources.
+    struct Trajectory {
+        let initial: Double
+        let target: Double
+        let timeConstant: Double
+
+        func voltage(after seconds: Double) -> Double {
+            target + (initial - target) * exp(-seconds / timeConstant)
+        }
+    }
+
     struct Network {
         let capacitor: Capacitor
         let node: Net
@@ -76,23 +87,29 @@ final class GroundedRCSystem: TimingSystem {
                                  tau: capacitor.farads / source.conductance)
         }
 
+        var trajectory: Trajectory? {
+            guard let source = thevenin else { return nil }
+            return Trajectory(initial: capacitor.voltage, target: source.volts,
+                              timeConstant: capacitor.farads / source.conductance)
+        }
+
         func integrate(_ seconds: Double) {
-            guard let source = thevenin else { return }
-            let initial = capacitor.voltage
-            let tau = capacitor.farads / source.conductance
-            let decay = exp(-seconds / tau)
-            let volts = source.volts + (initial - source.volts) * decay
+            guard let trajectory else { return }
+            let initial = trajectory.initial
+            let target = trajectory.target
+            let tau = trajectory.timeConstant
+            let volts = trajectory.voltage(after: seconds)
             guard !inputs.isEmpty else { capacitor.voltage = volts; return }
 
             // Keep roundoff from moving a crossing to an earlier settle or reaching
             // an asymptotic threshold. Land on the exact threshold at an event.
-            let delay = crossingDelay(from: initial, to: source.volts, tau: tau)
+            let delay = crossingDelay(from: initial, to: target, tau: tau)
             if seconds == delay {
-                capacitor.voltage = source.volts > initial ? CD40106.positiveThreshold : CD40106.negativeThreshold
-            } else if source.volts > initial, initial < CD40106.positiveThreshold {
+                capacitor.voltage = target > initial ? CD40106.positiveThreshold : CD40106.negativeThreshold
+            } else if target > initial, initial < CD40106.positiveThreshold {
                 let threshold = CD40106.positiveThreshold
                 capacitor.voltage = seconds > delay ? max(volts, threshold) : min(volts, threshold.nextDown)
-            } else if source.volts < initial, initial > CD40106.negativeThreshold {
+            } else if target < initial, initial > CD40106.negativeThreshold {
                 let threshold = CD40106.negativeThreshold
                 capacitor.voltage = seconds > delay ? min(volts, threshold) : max(volts, threshold.nextUp)
             } else {
@@ -217,6 +234,10 @@ final class GroundedRCSystem: TimingSystem {
 
     var nextEventDelay: Double { networks.map(\.eventDelay).min() ?? .infinity }
     func integrate(_ seconds: Double) { for network in networks { network.integrate(seconds) } }
+
+    func trajectory(on net: Net) -> Trajectory? {
+        networks.first { $0.node === net }?.trajectory
+    }
 
     func voltage(on net: Net) -> Double? {
         networks.first { $0.node === net }?.voltage

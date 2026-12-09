@@ -511,6 +511,7 @@ final class Workbench {
     private(set) var scopeProbes: [Int: ScopeProbe] = [:]
     @ObservationIgnored private var netsByTerminal: [WorkbenchTerminal: Net] = [:]
     @ObservationIgnored private var scopeReaders: [Int: (Bool) -> ScopeValue] = [:]
+    @ObservationIgnored private var scopeIdentities: [Int: ScopeSignalIdentity] = [:]
     @ObservationIgnored private var pulseReaders: [Int: () -> LogicState] = [:]
     private struct RunningClock {
         let source: WorkbenchClock
@@ -2112,13 +2113,28 @@ final class Workbench {
             var schedulesChanged = false
             var reachedTarget = target == start
             if engine.hasTimingNetworks && target > start {
+                let probedNets = scope.running ? scopeProbes.compactMapValues { scopeNet(for: $0) } : [:]
+                var previousScopeTime = start
+                var trajectories: [Int: GroundedRCSystem.Trajectory] = [:]
                 let advance = engine.advanceTime(by: target - start, maximumEvents: 32,
                     continueAfterSettling: { elapsed, settled in
                         reachedTarget = elapsed == target - start
                         let time = reachedTarget ? target : start + elapsed
                         if time > self.servicedTime { self.commitFrontier(time, exact: reachedTarget ? exactTarget : nil) }
+                        for (channel, trajectory) in trajectories {
+                            self.scope.recordRCInterval(channel: channel, from: previousScopeTime, to: time,
+                                                        trajectory: trajectory,
+                                                        settledValue: self.scopeReaders[channel]?(settled),
+                                                        identity: self.scopeIdentities[channel])
+                        }
                         self.captureScope(at: time, stable: settled)
                         schedulesChanged = self.synchronizeOscillators(oscillators)
+                        if settled, self.scope.running, !reachedTarget, !schedulesChanged {
+                            trajectories = probedNets.compactMapValues { self.engine.groundedRCTrajectory(on: $0) }
+                        } else {
+                            trajectories.removeAll()
+                        }
+                        previousScopeTime = time
                         return !schedulesChanged
                     })
                 stable = advance.stable && stable
@@ -2408,6 +2424,7 @@ final class Workbench {
 
     private func refreshScopeReaders() {
         scopeReaders = scopeProbes.compactMapValues { scopeReader(for: $0) }
+        scopeIdentities = scopeProbes.mapValues { scopeIdentity(for: $0) }
         pulseReaders = scopeProbes.compactMapValues { scopePulseReader(for: $0) }
         for (channel, read) in pulseReaders {
             scope.primePulse(channel: channel, level: read())
@@ -2424,6 +2441,25 @@ final class Workbench {
         if let terminal = probe.terminal { return netsByTerminal[terminal] }
         if case .wirePoint(_, let fraction) = probe, !(0...1).contains(fraction) { return nil }
         return wires.first { $0.id == probe.wireID }.flatMap { netsByTerminal[$0.first] }
+    }
+
+    private func scopeIdentity(for probe: ScopeProbe) -> ScopeSignalIdentity {
+        let endpoint: String
+        if let terminal = probe.terminal {
+            endpoint = label(for: terminal)
+        } else if let wire = wires.first(where: { $0.id == probe.wireID }) {
+            endpoint = "Wire \(wire.id) · \(label(for: wire.first)) ↔ \(label(for: wire.second))"
+        } else {
+            endpoint = ""
+        }
+        var names = Set<String>()
+        if let net = scopeNet(for: probe) {
+            for label in netLabels where circuitNet(at: label.terminal) === net { names.insert(label.name) }
+            for wire in wires where circuitNet(at: wire.first) === net {
+                if let name = wire.netName { names.insert(name) }
+            }
+        }
+        return ScopeSignalIdentity(probe: probe, endpoint: endpoint, netLabels: names.sorted())
     }
 
     private func scopePulseReader(for probe: ScopeProbe) -> (() -> LogicState)? {
@@ -2458,7 +2494,7 @@ final class Workbench {
 
     private func captureScope(at time: Double, stable: Bool) {
         guard !scopeReaders.isEmpty else { return }
-        scope.capture(at: time) { scopeReaders[$0]?(stable) }
+        scope.capture(at: time, identities: scopeIdentities) { scopeReaders[$0]?(stable) }
     }
 
     private func settle(establishingCounterInputs: Bool = false) {

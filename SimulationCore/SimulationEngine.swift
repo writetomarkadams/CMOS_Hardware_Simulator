@@ -47,6 +47,10 @@ final class SimulationEngine {
     private let timingSystems: [any TimingSystem]
     var hasTimingNetworks: Bool { timingSystems.contains { $0.hasNetworks } }
 
+    func groundedRCTrajectory(on net: Net) -> GroundedRCSystem.Trajectory? {
+        groundedRC.trajectory(on: net)
+    }
+
     func timingVoltage(on net: Net) -> Double? {
         for system in timingSystems {
             if let voltage = system.voltage(on: net) { return voltage }

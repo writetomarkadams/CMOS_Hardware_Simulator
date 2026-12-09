@@ -246,7 +246,7 @@ struct OscilloscopeTests {
         #expect(engine.timingVoltage(on: outputNet) == nil)
         let scope = Oscilloscope()
         let tau = 30_000 * circuit.cap.farads
-        let result = engine.advanceTime(by: tau * 4) { time, stable in
+        let result = engine.advanceTime(by: tau * 4, onSettled: { time, stable in
             #expect(stable)
             scope.capture(at: time) { channel in
                 switch channel {
@@ -255,7 +255,7 @@ struct OscilloscopeTests {
                 default: return nil
                 }
             }
-        }
+        })
         let voltages = scope.samples(channel: 0, in: 0...result.elapsed)
         let output = scope.samples(channel: 1, in: 0...result.elapsed)
         #expect(voltages.first?.value == .voltage(0))
