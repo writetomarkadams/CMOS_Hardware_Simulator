@@ -59,8 +59,7 @@ struct WorkbenchView: View {
     @State private var viewportSize: CGSize = .zero
     @State private var occupiedBounds: [Int: CGRect] = [:]
     @State private var showingCircuitCheck = false
-    @State private var findings: [CircuitFinding] = []
-    @State private var selectedFinding: CircuitFinding.ID?
+    @State private var checkPresentation = CircuitCheckPresentation()
     @State private var selectedParts: Set<Int> = []
     @State private var pointerLocation: CGPoint?
     @State private var placingProbe = false
@@ -262,13 +261,13 @@ struct WorkbenchView: View {
                             wireLayer(anchors: anchors, pinLocations: pinLocations, movement: movement,
                                       worldOrigin: worldOrigin, viewport: viewport.size)
                         }
-                        .overlay { pinMarkers(at: pinLocations, worldOrigin: worldOrigin) }
                         .overlay {
                             if let highlight = bench.netHighlight {
                                 netTerminalMarkers(highlight, pins: pinLocations, movement: movement,
                                                    worldOrigin: worldOrigin)
                             }
                         }
+                        .overlay { pinMarkers(at: pinLocations, worldOrigin: worldOrigin) }
                         .overlay(alignment: .topLeading) {
                             netLabelMarkers(pins: pinLocations, movement: movement, worldOrigin: worldOrigin)
                         }
@@ -363,7 +362,9 @@ struct WorkbenchView: View {
                         dragCancelled = true
                     } else if bench.wireStart != nil {
                         bench.cancelWire()
-                    } else if bench.netHighlight != nil {
+                    } else if bench.selectedCircuitFinding != nil {
+                        bench.selectCircuitFinding(nil)
+                    } else if bench.manualNetHighlight != nil {
                         bench.clearNetHighlight()
                     } else if !selectedParts.isEmpty || bench.selectedWireID != nil {
                         selectedParts.removeAll()
@@ -429,9 +430,12 @@ struct WorkbenchView: View {
                 .disabled(circuitBounds == nil)
             Spacer()
             Button("Check Circuit", systemImage: "checkmark.circle") {
-                showingCircuitCheck.toggle()
-                selectedFinding = nil
-                if showingCircuitCheck { refreshCircuitCheck() }
+                if showingCircuitCheck {
+                    closeCircuitCheck()
+                } else {
+                    showingCircuitCheck = true
+                    refreshCircuitCheck()
+                }
             }
             .accessibilityAddTraits(showingCircuitCheck ? .isSelected : [])
         }
@@ -626,7 +630,7 @@ struct WorkbenchView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            if bench.netHighlight != nil {
+            if bench.manualNetHighlight != nil {
                 Button("Clear Highlight") {
                     bench.clearNetHighlight()
                     canvasFocused = true
@@ -688,7 +692,6 @@ struct WorkbenchView: View {
         }
     }
 
-    @ViewBuilder
     private var circuitCheckPanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -696,47 +699,58 @@ struct WorkbenchView: View {
                 Spacer()
                 Button("Refresh Check", systemImage: "arrow.clockwise", action: refreshCircuitCheck)
                     .labelStyle(.iconOnly)
-                Button("Close Circuit Check", systemImage: "xmark") {
-                    showingCircuitCheck = false
-                    selectedFinding = nil
-                }
-                .labelStyle(.iconOnly)
+                Button("Close Circuit Check", systemImage: "xmark", action: closeCircuitCheck)
+                    .labelStyle(.iconOnly)
             }
             .padding(12)
+
+            HStack(spacing: 12) {
+                ForEach(CircuitFinding.Severity.allCases, id: \.self) { severity in
+                    let count = checkPresentation.counts[severity, default: 0]
+                    HStack(spacing: 4) {
+                        CircuitSeverityIcon(severity: severity)
+                        Text(count, format: .number).monospacedDigit()
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(severity.title) count, \(count)")
+                    .help("\(severity.title) count")
+                }
+                Spacer()
+                if bench.selectedCircuitFinding != nil {
+                    Button("Clear Diagnostic Selection", systemImage: "xmark.circle") {
+                        bench.selectCircuitFinding(nil)
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("Clear Diagnostic Selection")
+                }
+            }
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
             Divider()
+
             if !bench.isStable {
                 Text("Simulation did not settle. Check for feedback loops and conflicting outputs.")
                     .foregroundStyle(.secondary)
                     .padding(12)
             }
-            if findings.isEmpty {
-                Text(bench.parts.isEmpty ? "Add components to check a circuit." : "No issues found by the built-in checks.")
-                    .foregroundStyle(.secondary)
-                    .padding(12)
+            if let message = checkPresentation.emptyMessage {
+                Text(message).padding(12)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(findings) { finding in
+                        ForEach(checkPresentation.findings) { finding in
+                            let selected = bench.selectedCircuitFinding == finding.id
                             Button {
-                                selectedFinding = finding.id
-                                revealFinding(finding.target)
+                                bench.selectCircuitFinding(selected ? nil : finding.id)
+                                if !selected, bench.selectedCircuitFinding != nil { revealFinding(finding.target) }
                             } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(finding.title).font(.subheadline.weight(.semibold))
-                                    Text(finding.location).foregroundStyle(.secondary)
-                                    Text("Current state · \((bench.currentState(for: finding) ?? finding.state).description)")
-                                        .font(.caption.monospaced())
-                                    Text(finding.suggestion).font(.callout)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(8)
-                                .background(selectedFinding == finding.id ? Color.accentColor.opacity(0.15) : .clear,
-                                            in: .rect(cornerRadius: 6))
-                                .contentShape(Rectangle())
+                                CircuitFindingRow(finding: finding, location: findingLocation(finding),
+                                                  netNames: bench.diagnosticNetNames(for: finding.target),
+                                                  state: bench.currentState(for: finding) ?? finding.state,
+                                                  selected: selected)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityAddTraits(selectedFinding == finding.id ? .isSelected : [])
                         }
                     }
                     .padding(8)
@@ -748,29 +762,31 @@ struct WorkbenchView: View {
         .background(.bar)
     }
 
+    private func findingLocation(_ finding: CircuitFinding) -> String {
+        switch finding.target {
+        case .component(let id):
+            return bench.parts.first { $0.id == id }?.label ?? finding.location
+        case .net(let terminal), .pin(let terminal):
+            let name = bench.label(for: terminal)
+            return name.isEmpty ? finding.location : name
+        case .wire:
+            return finding.location
+        }
+    }
+
+    private func closeCircuitCheck() {
+        showingCircuitCheck = false
+        bench.selectCircuitFinding(nil)
+    }
+
     private func refreshCircuitCheck() {
-        findings = bench.checkCircuit()
-        if !findings.contains(where: { $0.id == selectedFinding }) { selectedFinding = nil }
+        checkPresentation = CircuitCheckPresentation(bench.refreshCircuitFindings())
     }
 
     private func revealFinding(_ target: CircuitFinding.Target) {
-        let pins = displayedPinLocations()
-        let point: CGPoint?
-        switch target {
-        case .pin(let terminal):
-            point = pins[terminal]
-        case .wire(let id):
-            guard let wire = bench.wires.first(where: { $0.id == id }) else { return }
-            func location(_ terminal: WorkbenchTerminal) -> CGPoint? {
-                terminal.isJunction ? bench.junctions[terminal.pinNumber] : pins[terminal]
-            }
-            guard let first = location(wire.first), let second = location(wire.second) else { return }
-            point = wirePath(wire.route(from: first, to: second)).boundingRect.center
-        }
-        if let point {
-            let screen = camera.screenPoint(at: point)
-            camera.pan(x: viewportSize.width / 2 - screen.x, y: viewportSize.height / 2 - screen.y)
-        }
+        guard let point = target.location(pins: displayedPinLocations(), junctions: bench.junctions,
+                                          partBounds: occupiedBounds, wires: bench.wires) else { return }
+        camera.center(on: point, in: viewportSize)
     }
 
     @ViewBuilder
@@ -1157,7 +1173,7 @@ struct WorkbenchView: View {
                     let ring = CGRect(x: point.x - 2.5, y: point.y - 2.5, width: 5, height: 5)
                     context.stroke(Path(ellipseIn: ring), with: .color(Color(red: 0.65, green: 0, blue: 0)), lineWidth: 1)
                 }
-                if selectedFinding?.target == .pin(terminal) {
+                if (bench.selectedCircuitFinding?.target == .pin(terminal) || bench.selectedCircuitFinding?.target == .net(terminal)) {
                     let radius = 11 / camera.scale
                     let ring = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
                     context.fill(Path(ellipseIn: ring), with: .color(.orange.opacity(0.25)))
@@ -1266,16 +1282,37 @@ struct WorkbenchView: View {
                         drawWire(route.path, colour: route.wire.colour, in: wireContext)
                     }
 
-                    if case .wire(let id) = selectedFinding?.target,
+                    if let highlight {
+                        let width = max(3.5, 2.8 * camera.scale)
+                        for route in visibleRoutes where highlight.wireIDs.contains(route.wire.id) {
+                            drawNetHighlight(route.path, width: width, in: context)
+                        }
+                    }
+
+                    if case .wire(let id) = bench.selectedCircuitFinding?.target,
                        let route = routes.first(where: { $0.wire.id == id }) {
                         context.stroke(route.path, with: .color(.orange),
                                        style: StrokeStyle(lineWidth: 4 / camera.scale, lineCap: .round, lineJoin: .round))
                     }
 
-                    if let highlight {
-                        let width = max(3.5, 2.8 * camera.scale)
-                        for route in visibleRoutes where highlight.wireIDs.contains(route.wire.id) {
-                            drawNetHighlight(route.path, width: width, in: context)
+                    if case .component(let id) = bench.selectedCircuitFinding?.target,
+                       let bounds = partBounds.first(where: { $0.0 == id })?.1 {
+                        let inset = 5 / camera.scale
+                        let outline = Path(roundedRect: bounds.insetBy(dx: -inset, dy: -inset),
+                                           cornerRadius: inset)
+                        context.stroke(outline, with: .color(.orange), lineWidth: 2.5 / camera.scale)
+                    }
+                    if let target = bench.selectedCircuitFinding?.target,
+                       let terminal = bench.diagnosticTerminals(for: target)?.first, terminal.isJunction,
+                       let point = location(terminal) {
+                        switch target {
+                        case .net, .pin:
+                            let radius = 11 / camera.scale
+                            let ring = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius,
+                                                             width: 2 * radius, height: 2 * radius))
+                            context.stroke(ring, with: .color(.orange), lineWidth: 2.5 / camera.scale)
+                        case .wire, .component:
+                            break
                         }
                     }
 

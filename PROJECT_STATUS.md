@@ -4,7 +4,7 @@
 **Platform:** macOS / SwiftUI / Xcode  
 **Repository:** https://github.com/writetomarkadams/CMOS_Hardware_Simulator  
 **Branch:** main  
-**Last updated:** 9 December 2026\
+**Last updated:** 10 December 2026\
 **Project root:** /Users/mark.adams/Documents/GitHub/CMOS_Hardware_Simulator
 
 Use this project root for all development. Leave the previous project location untouched.
@@ -68,9 +68,17 @@ WB.4 build verification preserved all **39 circuit archives**. During the accept
 - Additional samples are read-only evaluations of supported standalone grounded RC trajectories. The analogue trigger still interpolates between settled samples, so its time marker can be offset from the crossing in the denser displayed trace. See the [sampling and trigger limitations](docs/history/PHASE_HISTORY.md#phase-wb5b--analogue-oscilloscope-sampling-resolution).
 - Golden Master verification passed. `261209_rotary_clock_1Hz_GM.chipsim` matched SHA-256 `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54` and passed 61 rising edges at its saved 1 Hz on a disposable copy, including the first minute carry.
 
+### WB.6 — Electrical Rule Checker completion
+
+- WB.6A completed the read-only architecture audit. Native ARM64 Debug builds and focused tests passed for WB.6B (9 tests), WB.6C (34), WB.6D.2 (18) and WB.6D.3 (20). The owner reported 28/28 original WB.6D checks and confirmed 6/6 final WB.6D.3 checks.
+- Check Circuit evaluates saved connectivity and settled readings without editing or advancing the circuit. The existing panel shows severity counts and locates pins, wires, components and nets at the current zoom. Diagnostic and manual highlights have independent ownership.
+- WB.6D.1 identified an outdated running build and a missing-bias coverage gap. WB.6D.2 added grounded-contact bias detection. WB.6D.3 corrected a false negative found in manual testing, where a resistor on the input with the other terminal floating cleared the warning. The rule now checks the remote terminal for a supply or defined drive.
+- Ambiguous passive paths, resistor chains, conditional drivers, SPDT alternatives, switched-island analysis, generalized potential contention and incomplete electrical terminal classification limit coverage. See [WB.6 completion](docs/history/PHASE_HISTORY.md#phase-wb6--electrical-rule-checker).
+- The protected `261209_rotary_clock_1Hz_GM.chipsim` matched SHA-256 `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54` and produced zero ERC diagnostics in the final focused check. All 39 inventoried archives matched their checkpoint-entry hashes.
+
 ### Workbench roadmap
 
-- **WB.6** — Electrical rule checking.
+- **Next project** — ChipSim User Manual.
 - Standalone logic probe is deferred. Live pin inspection remains in the backlog.
 
 ### Phase S.2 — Oscilloscope waveform zoom and navigation

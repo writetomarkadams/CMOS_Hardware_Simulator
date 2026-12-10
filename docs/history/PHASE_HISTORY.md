@@ -4134,3 +4134,35 @@ All 60 focused automated tests and 10/10 manual acceptance tests passed.
 ### End-of-day Golden Master verification
 
 `261209_rotary_clock_1Hz_GM.chipsim` matched SHA-256 `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54` and passed 61 rising edges at its saved 1 Hz on a disposable copy, including the first minute carry. The original circuit archive was preserved. WB.6 remains planned.
+
+## Phase WB.6 — Electrical Rule Checker
+
+### WB.6A — Read-only architecture audit
+
+The audit identified the existing Check Circuit rules and navigation, saved net identities, available settled evidence, and gaps in electrical pin metadata. It established the read-only boundary for later phases.
+
+### WB.6B — Core checks
+
+The immutable diagnostic snapshot supports deterministic findings and severity. Checks cover saved-net rail shorts, required explicit supplies, existing definite contention, and floating or undriven inputs where component roles and connectivity provide adequate evidence. The native ARM64 Debug build and 9 focused tests passed.
+
+### WB.6C — Interface and navigation
+
+The existing Check Circuit panel gained severity counts, ordered findings, physical pin and net details, and component, pin, wire and net navigation. The canvas retains its zoom. Diagnostic highlights follow branches and matching labels, and clearing a diagnostic preserves a separate manual highlight. The native ARM64 Debug build and 34 focused tests passed.
+
+### WB.6D — Owner acceptance and follow-up
+
+The owner reported all 28 original WB.6D manual tests passed. WB.6D.1 later identified a running application that predated WB.6B and WB.6C. The current evaluator and panel both reported the isolated U30 input on the saved working copy. The separate missing encoder pull-up exposed a coverage gap in the rule for undriven nets.
+
+WB.6D.2 added one missing-bias warning per saved grounded-contact input net when opening the contact leaves no defined drive. The rule accounts for grounded capacitors and preserves recognised analogue nodes and intentionally released signals. The native ARM64 Debug build and 18 focused tests passed.
+
+During manual testing, a 10 kΩ resistor attached to ENC_A on one side with its other terminal floating incorrectly cleared the warning. WB.6D.3 corrected the rule to examine the opposite terminal. An open remote end or a remote net with only known non-driving terminals leaves the warning active. A complete connection to a physical rail or definite driver clears it. The native ARM64 Debug build and 20 focused tests passed. The owner confirmed **6/6 final WB.6D.3 manual tests passed**.
+
+### Limits and archive protection
+
+Ambiguous passive paths, resistor chains, conditional drivers and SPDT alternatives are deferred where the existing evidence cannot prove a fault. Switched-island analysis and generalized potential contention remain deferred, and electrical terminal classification is incomplete.
+
+A fresh focused run on a disposable copy of the protected `261209_rotary_clock_1Hz_GM.chipsim` produced zero ERC diagnostics. Its SHA-256 matched `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54`. All 39 inventoried circuit archives matched their hashes at entry to this checkpoint.
+
+Earlier observations showed that the separate working archive `261209_rotary_clock_1Hz.chipsim` changed between the WB.6D.1 investigation and later checks. An interim comparison showed an added 10 kΩ resistor and wire changes. Its checkpoint-entry SHA-256 is `ffcf9e407d525dd0f737351f3a3f4689d4d521e5551a9ae341f7e27d6c08a940`. The source of the archive changes was not verified. They were separate from the ERC implementation.
+
+The ChipSim User Manual is the next planned project. WB.5's full 22-item manual checklist still awaits formal confirmation.

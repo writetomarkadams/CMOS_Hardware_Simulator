@@ -452,30 +452,101 @@ final class Workbench {
         let terminals: Set<WorkbenchTerminal>
     }
 
-    private var highlightSourceWireID: Int?
-    private(set) var netHighlight: NetHighlight?
+    private enum NetHighlightAnchor {
+        case wire(Int)
+        case terminal(WorkbenchTerminal)
+    }
+
+    private var manualHighlightAnchor: NetHighlightAnchor?
+    private(set) var manualNetHighlight: NetHighlight?
+    private(set) var diagnosticNetHighlight: NetHighlight?
+    private(set) var selectedCircuitFinding: CircuitFinding.ID?
+
+    var netHighlight: NetHighlight? {
+        guard let manual = manualNetHighlight else { return diagnosticNetHighlight }
+        guard let diagnostic = diagnosticNetHighlight else { return manual }
+        return NetHighlight(wireIDs: manual.wireIDs.union(diagnostic.wireIDs),
+                            terminals: manual.terminals.union(diagnostic.terminals))
+    }
 
     func highlightNet(containingWire id: Int) {
-        highlightSourceWireID = id
+        manualHighlightAnchor = .wire(id)
+        refreshNetHighlight()
+    }
+
+    func highlightNet(containing terminal: WorkbenchTerminal) {
+        manualHighlightAnchor = .terminal(terminal)
         refreshNetHighlight()
     }
 
     func clearNetHighlight() {
-        highlightSourceWireID = nil
-        netHighlight = nil
+        manualHighlightAnchor = nil
+        manualNetHighlight = nil
+    }
+
+    func selectCircuitFinding(_ id: CircuitFinding.ID?) {
+        selectedCircuitFinding = id
+        refreshDiagnosticHighlight()
+    }
+
+    func refreshCircuitFindings() -> [CircuitFinding] {
+        let findings = checkCircuit()
+        if !findings.contains(where: { $0.id == selectedCircuitFinding }) {
+            selectCircuitFinding(nil)
+        }
+        return findings
     }
 
     private func refreshNetHighlight() {
-        guard let id = highlightSourceWireID else { return }
-        guard let wire = wires.first(where: { $0.id == id }),
-              let net = circuitNet(at: wire.first) else {
-            clearNetHighlight()
+        if let anchor = manualHighlightAnchor {
+            let terminal: WorkbenchTerminal?
+            switch anchor {
+            case .wire(let id): terminal = wires.first { $0.id == id }?.first
+            case .terminal(let endpoint): terminal = endpoint
+            }
+            manualNetHighlight = terminal.flatMap { highlightNets(at: [$0]) }
+            if manualNetHighlight == nil { manualHighlightAnchor = nil }
+        }
+        refreshDiagnosticHighlight()
+    }
+
+    private func refreshDiagnosticHighlight() {
+        guard let target = selectedCircuitFinding?.target,
+              let terminals = diagnosticTerminals(for: target) else {
+            selectedCircuitFinding = nil
+            diagnosticNetHighlight = nil
             return
         }
-        let terminals = Set(netsByTerminal.compactMap { $0.value === net ? $0.key : nil })
-        let wireIDs = Set(wires.lazy.filter { terminals.contains($0.first) }.map(\.id))
-        netHighlight = NetHighlight(wireIDs: wireIDs, terminals: terminals)
+        diagnosticNetHighlight = highlightNets(at: terminals)
     }
+
+    /// Resolve stable anchors against the current document. An isolated pin
+    /// still has a valid target and simply has no net to highlight.
+    func diagnosticTerminals(for target: CircuitFinding.Target) -> [WorkbenchTerminal]? {
+        switch target {
+        case .pin(let terminal), .net(let terminal):
+            let exists = terminal.isJunction ? junctions[terminal.pinNumber] != nil
+                : parts.contains { $0.id == terminal.partID && $0.pins[terminal.pinNumber] != nil }
+            guard exists else { return nil }
+            if case .net = target, circuitNet(at: terminal) == nil { return nil }
+            return [terminal]
+        case .wire(let id):
+            return wires.first { $0.id == id }.map { [$0.first, $0.second] }
+        case .component(let id):
+            return parts.first { $0.id == id }.map {
+                $0.pins.keys.sorted().map { WorkbenchTerminal(partID: id, pinNumber: $0) }
+            }
+        }
+    }
+
+    private func highlightNets(at anchors: [WorkbenchTerminal]) -> NetHighlight? {
+        let nets = Set(anchors.compactMap { netsByTerminal[$0].map(ObjectIdentifier.init) })
+        guard !nets.isEmpty else { return nil }
+        let terminals = Set(netsByTerminal.compactMap { nets.contains(ObjectIdentifier($0.value)) ? $0.key : nil })
+        let wireIDs = Set(wires.lazy.filter { terminals.contains($0.first) }.map(\.id))
+        return NetHighlight(wireIDs: wireIDs, terminals: terminals)
+    }
+
     private(set) var illuminatedLEDs: Set<Int> = []
     private(set) var readings: [WorkbenchTerminal: LogicState] = [:]
     private(set) var isStable = true
@@ -642,6 +713,8 @@ final class Workbench {
     }
 
     private func startDocument(at url: URL? = nil, clean: Bool) {
+        clearNetHighlight()
+        selectCircuitFinding(nil)
         document = Document(url: url, savedRevision: clean ? revision : UUID())
     }
 
@@ -755,7 +828,6 @@ final class Workbench {
     }
 
     private func restore(_ edit: Edit, establishingCounterInputs: Bool = false) {
-        clearNetHighlight()
         pendingPlacementID = nil
         revision = edit.revision
         document = edit.document
@@ -2297,6 +2369,10 @@ final class Workbench {
         guard let part = parts.first(where: { $0.id == terminal.partID }),
               let pin = part.pins[terminal.pinNumber] else { return "" }
         return "\(part.label) · \(pin.name) (\(pin.number))"
+    }
+
+    func requiresExplicitSupply(for chip: any PoweredChip) -> Bool {
+        powerMode == .explicit && !engine.implicitlyPoweredGates.contains(ObjectIdentifier(chip))
     }
 
     func circuitNet(at terminal: WorkbenchTerminal) -> Net? {

@@ -40,6 +40,8 @@ class QuadLogicChip: LogicComponent {
         pins = pinMap
     }
 
+    func terminals(for gate: QuadGate) -> (inputA: Int, inputB: Int, output: Int) { pinout(gate) }
+
     func inputState(_ pin: Pin) -> LogicState { pin.state }
 
     func evaluate() {

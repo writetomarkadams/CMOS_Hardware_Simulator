@@ -37,6 +37,12 @@ struct WorkbenchViewport {
         origin = CGPoint(x: point.x - anchor.x * scale, y: point.y - anchor.y * scale)
     }
 
+    mutating func center(on point: CGPoint, in viewport: CGSize) {
+        guard viewport.width > 0, viewport.height > 0 else { return }
+        let screen = screenPoint(at: point)
+        pan(x: viewport.width / 2 - screen.x, y: viewport.height / 2 - screen.y)
+    }
+
     mutating func pan(x: CGFloat, y: CGFloat) {
         origin.x += x
         origin.y += y
