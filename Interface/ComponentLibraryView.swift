@@ -38,7 +38,7 @@ struct ComponentLibraryView: View {
         case analogSwitch(AnalogSwitchKind)
         case capacitor(CapacitorKind)
         case pinHeader(PinHeaderKind)
-        case cd4011, cd40106, cd4027, cd4070, cd4071b, cd4078b, cd4081, hc08, cd4518, timer555, counter, rippleCounter, transistor, twoN7000, resistor, diode, logicSwitch, logicInput, clock, oscillatorDIP8, led, led3mm, mechanicalSwitch, rotaryEncoder, oscilloscope
+        case cd4011, cd40106, cd4027, cd4070, cd4071b, cd4078b, cd4081, hc08, cd4518, timer555, counter, rippleCounter, transistor, twoN7000, resistor, diode, logicSwitch, logicInput, oscillatorDIP8, led, led3mm, mechanicalSwitch, rotaryEncoder, oscilloscope
 
         var id: Self { self }
 
@@ -76,8 +76,7 @@ struct ComponentLibraryView: View {
             case .power(let rail): rail.rawValue
             case .logicSwitch: "Logic Switch"
             case .logicInput: "Logic Input"
-            case .clock: "Clock Source"
-            case .oscillatorDIP8: "CXO_DIP8"
+            case .oscillatorDIP8: "Oscillator (CXO-DIP8)"
             case .led: "Logic LED"
             case .led3mm: "LED_D3.0mm"
             case .oscilloscope: "Oscilloscope"
@@ -120,8 +119,7 @@ struct ComponentLibraryView: View {
             case .power(.ground): "Ground · Logic LOW"
             case .logicSwitch: "Manual HIGH or LOW output"
             case .logicInput: "Click to toggle 0 (LOW) or 1 (HIGH)"
-            case .clock: "Square wave · Hz, kHz, or MHz"
-            case .oscillatorDIP8: "Crystal oscillator · kHz or MHz"
+            case .oscillatorDIP8: "Square wave · 0.1 Hz–100 kHz"
             case .led: "Digital state indicator"
             case .oscilloscope: "Open the workbench instrument"
             case .led3mm: "3 mm through-hole LED · \(LED3mm.footprint)"
@@ -139,7 +137,7 @@ struct ComponentLibraryView: View {
             case .logicSwitch, .mechanicalSwitch: "switch.2"
             case .rotaryEncoder: "dial.medium"
             case .logicInput: "0.square"
-            case .clock, .oscillatorDIP8, .oscilloscope: "waveform.path"
+            case .oscillatorDIP8, .oscilloscope: "waveform.path"
             case .led, .led3mm: "lightbulb"
             case .sevenSegmentDisplay, .commonAnodeDisplay: "number.square"
             }
@@ -180,7 +178,7 @@ struct ComponentLibraryView: View {
         case .passives: entries = [.resistor, .capacitor(.polarized), .capacitor(.small)]
         case .switches: entries = [.mechanicalSwitch, .rotaryEncoder, .logicSwitch]
         case .displays: entries = [.led, .sevenSegmentDisplay, .commonAnodeDisplay]
-        case .sources: entries = [.power(.fiveVolts), .power(.ground), .logicInput, .clock, .oscillatorDIP8]
+        case .sources: entries = [.power(.fiveVolts), .power(.ground), .logicInput, .oscillatorDIP8]
         case .instruments: entries = [.oscilloscope]
         case .timers: entries = [.timer555]
         case .connectors: entries = PinHeaderKind.allCases.map(Entry.pinHeader)
@@ -336,10 +334,8 @@ struct ComponentLibraryView: View {
             bench.add("Switch", component: WorkbenchSwitch())
         case .logicInput:
             bench.add("Logic Input", component: WorkbenchSwitch(showsValue: true))
-        case .clock:
-            bench.add("Clock", component: WorkbenchClock())
         case .oscillatorDIP8:
-            bench.add("CXO_DIP8", component: CXO_DIP8())
+            bench.addOscillator()
         case .led:
             bench.add("LED", component: WorkbenchLED())
         case .led3mm:

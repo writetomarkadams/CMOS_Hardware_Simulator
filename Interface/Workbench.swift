@@ -398,8 +398,8 @@ final class CXO_DIP8: WorkbenchClock, PoweredChip {
         ])
     }
 
+    // Existing archives and KiCad imports can omit a frequency.
     override var defaultFrequency: ClockFrequency { ClockFrequency(value: 1, unit: .megahertz) }
-    override var allowedFrequencyUnits: [ClockFrequencyUnit] { [.kilohertz, .megahertz] }
 
     var isEnabled: Bool { enable.state == .high || enable.state == .highImpedance }
 
@@ -1699,7 +1699,14 @@ final class Workbench {
         insertPart(name, component: component, unitPlacement: unitPlacement)
     }
 
-    private func insertPart(_ name: String, component: any LogicComponent, unitPlacement: ChipUnitPlacement?) {
+    func addOscillator() {
+        guard recordEdit() else { return }
+        insertPart("CXO_DIP8", component: CXO_DIP8(), unitPlacement: nil,
+                   initialFrequency: OscillatorFrequencyConfiguration.placementDefault)
+    }
+
+    private func insertPart(_ name: String, component: any LogicComponent, unitPlacement: ChipUnitPlacement?,
+                            initialFrequency: ClockFrequency? = nil) {
         let chipNumber: Int?
         if (component is any PoweredChip && !(component is CXO_DIP8) && unitPlacement == nil) || component is SevenSegmentDisplay {
             chipNumber = nextChipNumber
@@ -1724,6 +1731,7 @@ final class Workbench {
             designation = nil
         }
         pendingPlacementID = nextPartID
+        if let initialFrequency { clockFrequencies[nextPartID] = initialFrequency }
         parts.append(WorkbenchPart(id: nextPartID, name: name, component: component,
                                    unitPlacement: unitPlacement, chipNumber: chipNumber,
                                    importedReference: package?.importedReference, designation: designation))

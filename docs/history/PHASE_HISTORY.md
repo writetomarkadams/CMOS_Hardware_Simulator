@@ -4183,3 +4183,18 @@ The schematic, oscillator behaviour, and attachment identities were retained. Wi
 ### Archive integrity
 
 All 41 inventoried circuit files matched their checkpoint-entry checksums. The Golden Master `261209_rotary_clock_1Hz_GM.chipsim` matched SHA-256 `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54`.
+
+
+## Phase WB.14A — Oscillator library consolidation
+
+Native ARM64 Debug and 25 focused automated tests passed. The owner confirmed 15/15 manual acceptance checks and verified the new oscillator in the working six-digit clock.
+
+New circuits place **Oscillator (CXO-DIP8)** at 1 Hz. Set Frequency offers 12 presets and custom Hz/kHz entry within 0.1 Hz–100 kHz. Values outside that range remain in use on existing parts until a valid replacement is applied. Saved and KiCad-imported MHz settings, the 1 MHz fallback for unconfigured older oscillators, and manual Clock Source archives retain their original behaviour. The WB.14 metal can, terminal geometry, 50% duty cycle, enable and power behaviour, and timing implementation are unchanged.
+
+## Phase WB.15 — Switch and rotary encoder design review
+
+The owner retained the existing switch and rotary encoder artwork and functionality, completing the component artwork review. The pending switch and encoder diffs are separate interaction changes. They extend the wiring guard from selected terminals to all active wire starts, including wire segments. The switch blocks actuation and releases a held contact. The encoder releases its held push contact. Those diffs remain pending separate review and validation.
+
+The existing crystal-driven clock still needs visual compatibility inspection around the relocated CXO-DIP8 terminals, including wire approaches, net labels and oscilloscope probes in Physical DIP. WB.16 Dark mode visibility is the next development phase.
+
+The protected `261209_rotary_clock_1Hz_GM.chipsim` matched SHA-256 `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54`. The 41 inventoried circuit files retained their checksums.

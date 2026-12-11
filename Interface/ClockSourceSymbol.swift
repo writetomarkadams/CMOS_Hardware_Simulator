@@ -68,7 +68,7 @@ struct ClockSourceSymbol: View {
         }
         .frame(width: 100, height: 60, alignment: .topLeading)
         .sheet(isPresented: $editingFrequency) {
-            ClockFrequencyEditor(frequency: frequency, units: ClockFrequencyUnit.allCases) {
+            ClockFrequencyEditor(frequency: frequency) {
                 bench.setClockFrequency($0, for: partID)
             }
         }
@@ -138,8 +138,36 @@ struct ClockSourceSymbol: View {
 
 }
 
+/// User-facing configuration for standard CXO placements. Archive and import
+/// validation continue to use ClockFrequency.isValid and the source's units.
+enum OscillatorFrequencyConfiguration {
+    static let placementDefault = ClockFrequency(value: 1, unit: .hertz)
+    static let units: [ClockFrequencyUnit] = [.hertz, .kilohertz]
+    static let presets = [0.1, 1, 2, 4, 10, 50, 60, 100].map { ClockFrequency(value: $0, unit: .hertz) }
+        + [1, 10, 32.768, 100].map { ClockFrequency(value: $0, unit: .kilohertz) }
+    static let range = 0.1...100_000.0
+
+    static func parse(_ text: String, unit: ClockFrequencyUnit, locale: Locale = .current) -> ClockFrequency? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let grouping = locale.groupingSeparator, !grouping.isEmpty, text.contains(grouping) { return nil }
+        guard units.contains(unit), let frequency = ClockFrequency.parse(text, unit: unit, locale: locale),
+              range.contains(frequency.hertz) else { return nil }
+        return frequency
+    }
+
+    static func initialEntry(for frequency: ClockFrequency) -> ClockFrequency? {
+        guard range.contains(frequency.hertz) else { return nil }
+        if units.contains(frequency.unit) { return frequency }
+        if frequency.hertz < 1_000 { return ClockFrequency(value: frequency.hertz, unit: .hertz) }
+        return ClockFrequency(value: frequency.hertz / 1_000, unit: .kilohertz)
+    }
+}
+
 struct ClockFrequencyEditor: View {
-    let units: [ClockFrequencyUnit]
+    enum Mode { case legacy, oscillator }
+
+    let frequency: ClockFrequency
+    let mode: Mode
     let apply: (ClockFrequency) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -147,24 +175,58 @@ struct ClockFrequencyEditor: View {
     @State private var frequencyUnit: ClockFrequencyUnit
     @FocusState private var frequencyFocused: Bool
 
-    init(frequency: ClockFrequency, units: [ClockFrequencyUnit], apply: @escaping (ClockFrequency) -> Void) {
-        self.units = units
+    init(frequency: ClockFrequency, mode: Mode = .legacy, apply: @escaping (ClockFrequency) -> Void) {
+        self.frequency = frequency
+        self.mode = mode
         self.apply = apply
-        _frequencyText = State(initialValue: frequency.value.formatted(
-            .number.grouping(.never).precision(.significantDigits(1...17))
-        ))
-        _frequencyUnit = State(initialValue: frequency.unit)
+        let entry = mode == .oscillator ? OscillatorFrequencyConfiguration.initialEntry(for: frequency) : frequency
+        _frequencyText = State(initialValue: entry.map { Self.inputText(for: $0) } ?? "")
+        _frequencyUnit = State(initialValue: entry?.unit ?? .hertz)
+    }
+
+    private static func inputText(for frequency: ClockFrequency) -> String {
+        frequency.value.formatted(.number.grouping(.never).precision(.significantDigits(1...17)))
+    }
+
+    private var units: [ClockFrequencyUnit] {
+        mode == .oscillator ? OscillatorFrequencyConfiguration.units : ClockFrequencyUnit.allCases
     }
 
     private var enteredFrequency: ClockFrequency? {
-        ClockFrequency.parse(frequencyText, unit: frequencyUnit)
+        if mode == .oscillator {
+            return OscillatorFrequencyConfiguration.parse(frequencyText, unit: frequencyUnit)
+        }
+        return ClockFrequency.parse(frequencyText, unit: frequencyUnit)
+    }
+
+    private var newFrequency: ClockFrequency? {
+        guard let enteredFrequency else { return nil }
+        if mode == .oscillator,
+           enteredFrequency.hertz == frequency.hertz
+            || enteredFrequency == OscillatorFrequencyConfiguration.initialEntry(for: frequency) { return nil }
+        return enteredFrequency
     }
 
     var body: some View {
-
         VStack(alignment: .leading, spacing: 16) {
-            Text("Clock Frequency")
+            Text(mode == .oscillator ? "Oscillator Frequency" : "Clock Frequency")
                 .font(.headline)
+            if !OscillatorFrequencyConfiguration.range.contains(frequency.hertz) {
+                Label("The current \(frequency.label) setting is outside the recommended CXO-DIP8 range. It stays in use until you apply a replacement.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+            }
+            if mode == .oscillator {
+                Menu("Presets") {
+                    ForEach(OscillatorFrequencyConfiguration.presets, id: \.hertz) { preset in
+                        Button(preset.label) {
+                            frequencyText = Self.inputText(for: preset)
+                            frequencyUnit = preset.unit
+                        }
+                    }
+                }
+            }
+
             HStack {
                 TextField("Frequency", text: $frequencyText)
                     .focused($frequencyFocused)
@@ -176,21 +238,28 @@ struct ClockFrequencyEditor: View {
                 .labelsHidden()
                 .fixedSize()
             }
+            if mode == .oscillator {
+                let invalid = !frequencyText.isEmpty && enteredFrequency == nil
+                Text(invalid ? "Enter a number from 0.1 Hz to 100 kHz." : "Range: 0.1 Hz–100 kHz")
+                    .font(.caption)
+                    .foregroundStyle(invalid ? Color.red : Color.secondary)
+            }
+
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Apply") {
-                    guard let enteredFrequency else { return }
-                    apply(enteredFrequency)
+                    guard let newFrequency else { return }
+                    apply(newFrequency)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(enteredFrequency == nil)
+                .disabled(newFrequency == nil)
             }
         }
         .padding(20)
-        .frame(width: 330)
+        .frame(width: mode == .oscillator ? 375 : 330)
         .defaultFocus($frequencyFocused, true)
     }
 }

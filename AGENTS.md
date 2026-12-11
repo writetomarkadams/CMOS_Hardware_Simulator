@@ -101,7 +101,7 @@ This is a limited ideal 5 V RC model, not a general analog solver. Reject unsupp
 
 ### Crystal clock oscillator
 
-CXO_DIP8 models a generic 5 V half-size DIP oscillator with EN on pin 1, GND on pin 4, OUT on pin 5, and VCC on pin 8. EN HIGH or open allows oscillation. EN LOW makes OUT high impedance. Explicit Power requires actual supply rails. Preserve the ideal half-period edge scheduling and editable kHz/MHz settings through archives, Undo/Redo and duplication. The scheduler may run below wall-clock speed at high edge rates.
+CXO_DIP8 models a generic 5 V half-size DIP oscillator with EN on pin 1, GND on pin 4, OUT on pin 5, and VCC on pin 8. EN HIGH or open allows oscillation. EN LOW makes OUT high impedance. Explicit Power requires actual supply rails. Preserve the ideal half-period edge scheduling and exact configured frequencies through archives, Undo/Redo and duplication. New library placements save 1 Hz explicitly and use Hz or kHz configuration within 0.1 Hz–100 kHz. Existing native archives and KiCad imports can keep MHz values. Keep the 1 MHz fallback for older CXO records without a saved frequency and keep the legacy manual Clock Source available in existing circuits. The scheduler may run below wall-clock speed at high edge rates.
 
 In Physical DIP, preserve the square metal can, inset top-view terminal order (1 EN upper left, 4 GND lower left, 5 OUT lower right, 8 VCC upper right), and separate pin-one mark. Read lid lettering from the configured Workbench frequency and keep both text controls independent. Existing attachment identities and the schematic pivot are stable across appearances.
 

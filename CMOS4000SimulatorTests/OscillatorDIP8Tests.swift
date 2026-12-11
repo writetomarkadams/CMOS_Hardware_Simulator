@@ -65,8 +65,6 @@ struct OscillatorDIP8Tests {
         bench.redo()
         let megahertz = ClockFrequency(value: 2.5, unit: .megahertz)
         #expect(bench.clockFrequency(for: 1, source: oscillator) == megahertz)
-        bench.setClockFrequency(.init(value: 15, unit: .hertz), for: 1)
-        #expect(bench.clockFrequency(for: 1, source: oscillator) == megahertz)
 
         let duplicate = try bench.pasteParts(bench.copyParts([1]), by: .zero)
         #expect(duplicate == [2])

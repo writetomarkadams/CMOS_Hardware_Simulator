@@ -10,6 +10,7 @@ struct ImportedSymbolView: View {
     let editResistance: () -> Void
     let editCapacitance: () -> Void
     var editProperties: (() -> Void)? = nil
+    var editFrequency: (() -> Void)? = nil
 
     private let ink = Color(red: 0.65, green: 0, blue: 0)
     private let textInk = Color(red: 0, green: 0.35, blue: 0.36)
@@ -51,6 +52,9 @@ struct ImportedSymbolView: View {
         if led { return "LED" }
         if transistorTerminals != nil, let value = part.componentLetteringValue { return value }
         if part.component is Diode1N4148 { return "1N4148" }
+        if let oscillator = part.component as? CXO_DIP8 {
+            return bench.clockFrequency(for: part.id, source: oscillator).label
+        }
         return drawing.value
     }
 
@@ -200,6 +204,7 @@ struct ImportedSymbolView: View {
                             }
                             if part.component is Capacitor { Button("Set Capacitance…", action: editCapacitance) }
                             if let editProperties { Button("Properties…", action: editProperties) }
+                            if let editFrequency { Button("Set Frequency…", action: editFrequency) }
                             Button("Remove Part", role: .destructive) { bench.removePart(part.id) }
                         }
                 }

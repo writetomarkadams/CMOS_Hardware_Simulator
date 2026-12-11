@@ -86,9 +86,11 @@ struct ClockFrequencyRuleTests {
         #expect(!ClockFrequency(value: .nan, unit: .hertz).isValid)
 
         let oscillator = CXO_DIP8()
-        #expect(oscillator.allowedFrequencyUnits == [.kilohertz, .megahertz])
+        #expect(OscillatorFrequencyConfiguration.units == [.hertz, .kilohertz])
+        #expect(oscillator.allowedFrequencyUnits == ClockFrequencyUnit.allCases)
         #expect(oscillator.accepts(ClockFrequency(value: 32.768, unit: .kilohertz)))
-        #expect(!oscillator.accepts(ClockFrequency(value: 1, unit: .hertz)))
+        #expect(oscillator.accepts(ClockFrequency(value: 1, unit: .hertz)))
+        #expect(oscillator.accepts(ClockFrequency(value: 2, unit: .megahertz)))
         #expect(!oscillator.accepts(ClockFrequency(value: 0, unit: .megahertz)))
 
         let source = WorkbenchClock()

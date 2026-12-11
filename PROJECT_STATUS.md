@@ -98,9 +98,24 @@ Native ARM64 Debug passed 20 focused tests, including the demonstration export. 
 
 All 41 inventoried circuit files matched their checkpoint checksums. `261209_rotary_clock_1Hz_GM.chipsim` matched SHA-256 `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54`.
 
+### WB.14A — Oscillator consolidation
+
+**Oscillator (CXO-DIP8)** is the standard oscillator in the new-component library. Placement stores an explicit 1 Hz setting in the same Undo operation as the part. Set Frequency offers 12 presets and custom Hz/kHz values from 0.1 Hz to 100 kHz, inclusive. Invalid or out-of-range entries disable Apply. The WB.14 artwork and physical pin geometry are retained, and the lid reflects the configured frequency.
+
+Existing archives retain their component types and exact frequency values, including MHz values. The original 1 MHz fallback remains for CXO archives and KiCad imports with no explicit frequency. The oscillator editor identifies an existing out-of-range value and leaves it in use until a valid replacement is applied. The legacy manual Clock Source still opens, edits, copies, and saves with its original frequency controls. Supply and enable behaviour, the 50% duty cycle, and simulation timing are unchanged.
+
+Native ARM64 Debug verification passed 25 focused tests, including the acceptance demo export. The owner passed all 15 manual checks and verified the new CXO oscillator in the working six-digit clock. The Golden Master matched its expected SHA-256.
+
+### WB.15 — Switch and rotary encoder design review
+
+The owner accepted the existing switch and rotary encoder artwork and functionality. That decision completes the component artwork review. Separate working-tree changes to switch and encoder wiring interactions await review and validation. The switch diff suppresses actuation and releases a held contact while any wire start is active. The encoder diff releases a held push contact on the same condition. The broader check covers a wire started from a segment, which the terminal-only check missed. Neither diff changes artwork.
+
+The existing crystal-driven clock still needs a visual compatibility check of wire approaches, net labels and oscilloscope probes near the repositioned CXO-DIP8 pads in Physical DIP.
+
 ### Workbench roadmap
 
-- **Next project** — ChipSim User Manual.
+- **Next development phase** — WB.16 Dark mode visibility.
+- The ChipSim User Manual remains planned.
 - Standalone logic probe is deferred. Live pin inspection remains in the backlog.
 
 ### Phase S.2 — Oscilloscope waveform zoom and navigation
@@ -298,7 +313,7 @@ See [Phase 4 in the verification history](docs/history/PHASE_HISTORY.md#workbenc
 
 ### CXO_DIP8 crystal oscillator
 
-- Add **CXO_DIP8** from **Sources and Indicators**. Right-click the symbol, choose **Set Frequency…**, enter a positive value and select **kHz** or **MHz**. The default is 1 MHz. The symbol displays the current setting, which persists through Save/Open, Undo/Redo and duplication.
+- Add **Oscillator (CXO-DIP8)** from **Sources and Indicators**. The default for a new placement is 1 Hz. Right-click the symbol, choose **Set Frequency…**, then select a preset or enter a value in Hz or kHz within 0.1 Hz–100 kHz. The configured value persists through Save/Open, Undo/Redo and duplication. Previously saved and imported values can remain outside the range.
 - Pin 1 is EN, pin 4 is GND, pin 5 is OUT and pin 8 is VCC. With valid power, EN HIGH or open runs the oscillator automatically. EN LOW makes OUT high impedance. In Explicit Power, wire VCC to +5 V and GND to ground.
 - The oscillator is an ideal 50% duty-cycle digital source. At high frequencies the simulator can show **Clock behind** and advance more slowly than wall-clock time. The configured frequency is applied in simulated time. KiCad imports CXO_DIP8 at 1 MHz by default or uses a valid kHz/MHz value stated in the schematic.
 
@@ -379,7 +394,7 @@ See [Phase 4 in the verification history](docs/history/PHASE_HISTORY.md#workbenc
 
 The component library includes single-row vertical 2.54 mm pin headers with 2, 3, or 8 independent contacts. KiCad import recognizes matching footprints on the corresponding `Connector:Conn_01xNN_Pin` or `Connector_Generic:Conn_01xNN` schematic symbols.
 
-Sources and indicators include +5 V, GND, a graphical Logic Switch, a clickable 0/1 Logic Input, a numeric Clock Source, a Logic Pull-up, and a text-free LED with independently selectable red, green, orange, blue, or yellow colour.
+Sources and indicators include +5 V, GND, a graphical Logic Switch, a clickable 0/1 Logic Input, the configurable CXO-DIP8 oscillator, a Logic Pull-up, and a text-free LED with independently selectable red, green, orange, blue, or yellow colour.
 
 The CD4518 and CD4520 count on a rising CLOCK with ENABLE HIGH, or a falling ENABLE with CLOCK LOW. Their units roll over at 10 and 16 respectively.
 
@@ -502,10 +517,10 @@ and existing Workbench archive format.
 - Selected components highlight and rotate in 90° increments with **⌘R**.
 - **⌘Z / ⇧⌘Z** undo and redo additions, layout edits, completed wiring, deletion, component settings, power mode, and clearing.
 - Right-click configurable components to edit resistance, clock frequency, or LED colour.
-- Clock Source accepts positive numeric frequencies in Hz, kHz, or MHz, including fractional values.
+- Existing manual Clock Source parts still accept positive numeric frequencies in Hz, kHz, or MHz, including fractional values.
 - Clock edges are processed in bounded batches. Supported exact periodic edges with one deadline publish together before settling. Pending edges retain their deadlines when processing falls behind, and the Workbench displays a slowdown warning.
 - A timed 32,768 Hz → CD4060 → CD4027 check produced approximately one output cycle per second.
-- The configurable manual Clock Source and the automatic CXO_DIP8 oscillator are both available.
+- CXO-DIP8 is the library oscillator for new circuits. Previously placed manual Clock Source parts retain their controls.
 - Labelled Open and Save buttons remain in the file bar. File menu commands act on the focused Workbench window and are disabled while its library, value editor, or file dialog is open.
 - **File → Save… (⌘S)** saves a Workbench JSON file. **File → Open… (⌘O)** opens it. The Open picker also accepts older Workbench files with a non-JSON extension; file contents are validated before replacing the circuit.
 - Files preserve components, package identities, positions, rotations, wires, junctions, switch states, resistance values, LED colours, clock frequencies, power mode, and component appearance.

@@ -206,7 +206,7 @@ struct WorkbenchView: View {
         .sheet(item: $editingOscillator) { part in
             if let source = part.component as? CXO_DIP8 {
                 ClockFrequencyEditor(frequency: bench.clockFrequency(for: part.id, source: source),
-                                     units: source.allowedFrequencyUnits) {
+                                     mode: .oscillator) {
                     bench.setClockFrequency($0, for: part.id)
                 }
             }
@@ -1997,7 +1997,8 @@ struct WorkbenchView: View {
                                select: { selectPart(part.id) }, rotate: rotationAction(for: part.id),
                                editResistance: { editingResistance = part.component as? Resistor },
                                editCapacitance: { editingCapacitance = part.component as? Capacitor },
-                               editProperties: part.component is Transistor ? { editingTransistor = part } : nil)
+                               editProperties: part.component is Transistor ? { editingTransistor = part } : nil,
+                               editFrequency: part.component is CXO_DIP8 ? { editingOscillator = part } : nil)
         } else {
             standardPartCard(part, packageLayout: geometry.packageLayout)
         }
