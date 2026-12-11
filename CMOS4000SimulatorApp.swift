@@ -12,7 +12,26 @@ struct CMOS4000SimulatorApp: App {
         .commands { WorkbenchCommands() }
 
         Settings {
+            ChipSimSettings()
+        }
+    }
+}
+
+struct ChipSimSettings: View {
+    @AppStorage(ApplicationAppearance.preferenceKey) private var appearance = ApplicationAppearance.system
+
+    var body: some View {
+        TabView {
+            ApplicationAppearanceSettings(selection: $appearance)
+                .padding(20)
+                .tabItem { Label("Appearance", systemImage: "circle.lefthalf.filled") }
+
             WorkbenchNavigationSettings()
+                .tabItem { Label("Navigation", systemImage: "cursorarrow.motionlines") }
+        }
+        .frame(width: 475, height: 220)
+        .onChange(of: appearance) { _, choice in
+            choice.apply(to: NSApplication.shared)
         }
     }
 }

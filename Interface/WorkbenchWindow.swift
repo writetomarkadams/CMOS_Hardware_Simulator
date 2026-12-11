@@ -141,6 +141,10 @@ final class WorkbenchAppDelegate: NSObject, NSApplicationDelegate {
     private var openWorkbench: (() -> Void)?
     private var openingWindow = false
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        ApplicationAppearance.stored().apply(to: NSApplication.shared)
+    }
+
     func application(_ app: NSApplication, openFiles filenames: [String]) {
         receive(filenames.map { URL(fileURLWithPath: $0) })
         app.reply(toOpenOrPrint: .success)

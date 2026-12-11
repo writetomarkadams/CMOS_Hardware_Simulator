@@ -2,6 +2,18 @@
 
 Moved out of `PROJECT_STATUS.md` on 30 November 2026 so that file stays a current-state summary. Content is unchanged and in its original order, starting at the former section 9.
 
+## WB.16A — Application appearance acceptance
+
+The owner approved the visual design and passed 15 of 15 manual checks. The
+native ARM64 Debug build and four focused automated checks passed, including
+the disposable six-digit 1 Hz clock continuity check across Light, Dark, and
+System. The preference is application-wide and stored in UserDefaults. System
+follows macOS. Circuit state, archives, and approved artwork are independent
+of the application preference.
+
+The owner deferred WB.16B and WB.16C. A separate future Workbench task will
+evaluate increasing wire strokes to approximately three points at 100% zoom.
+
 ## 9. Current Session / Handoff Notes
 
 **Recorded baseline:** On 27 November 2026, the native arm64 macOS Debug build succeeded and all 209 tests passed across 41 suites at commit `0508b2b`. Coverage includes 74HC08 logic, SN74LS90/92/93 counters, mechanical switches, series transistor behaviour, and existing clock regressions.

@@ -112,9 +112,16 @@ The owner accepted the existing switch and rotary encoder artwork and functional
 
 The existing crystal-driven clock still needs a visual compatibility check of wire approaches, net labels and oscilloscope probes near the repositioned CXO-DIP8 pads in Physical DIP.
 
+### WB.16A — Application appearance settings
+
+**Settings → Appearance** offers Light, Dark and System with selectable Workbench previews. System is the default and follows macOS. ChipSim saves the selection in UserDefaults, applies it at launch, and updates the AppKit application appearance immediately when it changes. Existing and newly opened windows inherit it. The circuit's Physical DIP and Schematic choice stays independent. The application preference leaves approved artwork, canvas colours, archive contents and simulation state intact.
+
+The native ARM64 Debug build passed three focused appearance tests and one disposable six-digit clock test. The clock advanced through all three modes at 1 Hz. Native checks covered the Workbench, Settings, library, both oscilloscope placements, encoder controls and diagnostics. The owner approved the visual design and passed all 15 manual acceptance checks. The protected Golden Master matched its expected SHA-256 and existing archives and acceptance demonstrations retained their checksums.
+
 ### Workbench roadmap
 
-- **Next development phase** — WB.16 Dark mode visibility.
+- **Deferred by the owner** — WB.16B and WB.16C.
+- **Future Workbench investigation** — Evaluate increasing wire stroke thickness to approximately three points at 100% zoom as an independent task.
 - The ChipSim User Manual remains planned.
 - Standalone logic probe is deferred. Live pin inspection remains in the backlog.
 

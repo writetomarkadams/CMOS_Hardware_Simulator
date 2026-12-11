@@ -210,6 +210,8 @@ The vertical 2.54 mm pin headers (1×2, 1×3, 1×8) expose independent physical 
 - Manual Clock Source components reopen paused; valid powered NE555 RC circuits start automatically. Archives preserve circuit configuration, not running sequential state or capacitor charge.
 - For file-workflow changes, verify the native Save/Open dialogs as well as archive round-trip tests.
 
+ChipSim Settings owns the application-wide Light, Dark and System preference. Keep it in application preferences and apply it through AppKit so every inheriting window follows it. Circuit archives continue to own the Schematic and Physical DIP view choice. Changing the application preference must preserve circuit, simulation, oscilloscope and Workbench interaction state.
+
 ## Circuit checks
 
 - Keep Check Circuit read-only. It may read settled pin states, actual net topology and existing model warnings, and adjust the viewport to reveal a finding. It must never settle or advance the simulator, modify the circuit, or create an undo step.
