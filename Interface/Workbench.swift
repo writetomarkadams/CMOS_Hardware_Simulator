@@ -150,10 +150,13 @@ struct WorkbenchPart: Identifiable {
     let designation: String?
     let importedReference: String?
     let importedSymbol: ImportedSymbol?
+    var ledPhysicalAppearance: LEDPhysicalAppearance
+    var labelVisibility: ComponentLabelVisibility
 
     init(id: Int, name: String, component: any LogicComponent, unitPlacement: ChipUnitPlacement?,
          chipNumber: Int?, importedReference: String? = nil, importedSymbol: ImportedSymbol? = nil,
-         designation: String? = nil) {
+         designation: String? = nil, ledPhysicalAppearance: LEDPhysicalAppearance = .side,
+         labelVisibility: ComponentLabelVisibility = .init()) {
         self.id = id
         self.name = name
         self.component = component
@@ -162,6 +165,8 @@ struct WorkbenchPart: Identifiable {
         self.designation = designation
         self.importedReference = importedReference
         self.importedSymbol = importedSymbol
+        self.ledPhysicalAppearance = ledPhysicalAppearance
+        self.labelVisibility = labelVisibility
     }
 
     var referenceBase: String? {
@@ -818,7 +823,12 @@ final class Workbench {
             // Preserve live simulation and scope acquisition for cosmetic edits.
             revision = entry.edit.revision
             document = entry.edit.document
-            if componentAppearance != entry.edit.componentAppearance, case .segment = wireStart { cancelWire() }
+            let pinLayoutChanged = componentAppearance != entry.edit.componentAppearance
+                || (componentAppearance == .physicalDIP && zip(parts, entry.edit.parts).contains {
+                    $0.ledPhysicalAppearance != $1.ledPhysicalAppearance
+                })
+            if pinLayoutChanged, case .segment = wireStart { cancelWire() }
+            parts = entry.edit.parts
             componentAppearance = entry.edit.componentAppearance
             wires = entry.edit.wires
             textAnnotations = entry.edit.textAnnotations
@@ -903,6 +913,21 @@ final class Workbench {
         recordEdit(presentationOnly: true)
         if case .segment = wireStart { cancelWire() }
         componentAppearance = appearance
+    }
+
+    func setLEDPhysicalAppearance(_ appearance: LEDPhysicalAppearance, for id: Int) {
+        guard let index = parts.firstIndex(where: { $0.id == id && $0.component is LED3mm }),
+              parts[index].ledPhysicalAppearance != appearance else { return }
+        recordEdit(presentationOnly: true)
+        if componentAppearance == .physicalDIP, case .segment = wireStart { cancelWire() }
+        parts[index].ledPhysicalAppearance = appearance
+    }
+
+    func setComponentLabelVisibility(_ visibility: ComponentLabelVisibility, for id: Int) {
+        guard let index = parts.firstIndex(where: { $0.id == id && $0.componentLetteringValue != nil }),
+              parts[index].labelVisibility != visibility else { return }
+        recordEdit(presentationOnly: true)
+        parts[index].labelVisibility = visibility
     }
 
     func setPowerMode(_ mode: PowerMode) {
@@ -1403,7 +1428,7 @@ final class Workbench {
     }
 
     @discardableResult
-    func pasteParts(_ archive: WorkbenchArchive, by translation: CGSize) throws -> Set<Int> {
+    func pasteParts(_ archive: WorkbenchArchive, by translation: CGSize, singlePartRotation: Int? = nil) throws -> Set<Int> {
         let copied = try archive.makeCircuit()
         guard !copied.parts.isEmpty else { return [] }
         let movement = Movement(parts: [], junctions: [],
@@ -1438,9 +1463,12 @@ final class Workbench {
             nextPartID += 1
             partIDs[part.id] = id
             parts.append(WorkbenchPart(id: id, name: part.name, component: part.component, unitPlacement: placement,
-                                       chipNumber: nil, importedSymbol: part.importedSymbol, designation: designation))
+                                       chipNumber: nil, importedSymbol: part.importedSymbol, designation: designation,
+                                       ledPhysicalAppearance: part.ledPhysicalAppearance,
+                                       labelVisibility: part.labelVisibility))
             positions[id] = movement.translate(copied.positions[part.id] ?? CGPoint(x: 20, y: 20))
-            rotations[id] = copied.rotations[part.id]
+            rotations[id] = copied.parts.count == 1 ? singlePartRotation ?? copied.rotations[part.id]
+                : copied.rotations[part.id]
             clockFrequencies[id] = copied.frequencies[part.id]
             ledColours[id] = copied.colours[part.id]
         }

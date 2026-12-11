@@ -76,6 +76,8 @@ struct WorkbenchArchive: Codable, FileDocument {
         let colour: LEDIndicatorSymbol.LampColour?
         let designation: String?
         let transistorDesignation: TransistorDesignation?
+        let ledPhysicalAppearance: LEDPhysicalAppearance?
+        let labelVisibility: ComponentLabelVisibility?
         let importedReference: String?
         let importedSymbol: ImportedSymbol?
     }
@@ -140,6 +142,8 @@ struct WorkbenchArchive: Codable, FileDocument {
                  rotation: bench.rotations[part.id], frequency: bench.clockFrequencies[part.id],
                  colour: bench.ledColours[part.id], designation: part.designation,
                  transistorDesignation: (part.component as? Transistor)?.designation,
+                 ledPhysicalAppearance: part.ledPhysicalAppearance == .side ? nil : part.ledPhysicalAppearance,
+                 labelVisibility: part.labelVisibility == ComponentLabelVisibility() ? nil : part.labelVisibility,
                  importedReference: part.importedReference, importedSymbol: part.importedSymbol)
         }
     }
@@ -250,9 +254,12 @@ struct WorkbenchArchive: Codable, FileDocument {
                 }
             }
             if part.colour != nil && !(component is WorkbenchLED) { throw ArchiveError.invalidCircuit }
+            if part.ledPhysicalAppearance != nil && !(component is LED3mm) { throw ArchiveError.invalidCircuit }
             let restored = WorkbenchPart(id: part.id, name: part.name, component: component,
                                          unitPlacement: placement, chipNumber: part.chipNumber, importedReference: part.importedReference, importedSymbol: part.importedSymbol,
-                                         designation: part.designation)
+                                         designation: part.designation,
+                                         ledPhysicalAppearance: part.ledPhysicalAppearance ?? .side,
+                                         labelVisibility: part.labelVisibility ?? .init())
             if let drawing = restored.importedSymbol,
                !Set(restored.pins.keys).isSubset(of: drawing.pins.map(\.id)) {
                 throw ArchiveError.invalidCircuit

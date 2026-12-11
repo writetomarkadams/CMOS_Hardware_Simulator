@@ -40,10 +40,6 @@ struct SchematicSymbolView: View {
 
     private var valueLabel: String {
         if let transistor = part.component as? Transistor { return transistor.designation.rawValue }
-        if let capacitor { return "\(capacitor.value.formatted()) \(capacitor.kind.unit)" }
-        if let resistor {
-            return "\(resistor.value.formatted()) \(resistor.unit.rawValue)"
-        }
         if part.component is NE555 || part.component is AnalogSwitch || CounterChip.kind(of: part.component) != nil || part.component is CD4060 || part.component is SevenSegmentDriver || display != nil {
             return part.name
         }
@@ -57,7 +53,7 @@ struct SchematicSymbolView: View {
         if bench.componentAppearance == .physicalDIP && part.axialPackageSymbol != nil {
             return CGPoint(x: bodyCenter.x, y: bodyCenter.y + bodySize.height / 2 + 11)
         }
-        if resistor != nil || capacitor != nil || symbol.isCircular {
+        if symbol.isCircular {
             return CGPoint(x: bodyCenter.x + 42, y: bodyCenter.y)
         }
         if usesMAN74AFace {
@@ -161,6 +157,9 @@ struct SchematicSymbolView: View {
                     if let editResistance {
                         Button("Set Resistance…", action: editResistance)
                     }
+                    if part.componentLetteringValue != nil {
+                        ComponentLabelMenu(part: part, bench: bench)
+                    }
                     if let editProperties { Button("Properties…", action: editProperties) }
                     if let editFrequency { Button("Set Frequency…", action: editFrequency) }
                     Button("Remove Part", role: .destructive) { bench.removePart(partID) }
@@ -175,18 +174,45 @@ struct SchematicSymbolView: View {
                     .allowsHitTesting(false)
             }
 
-            VStack(spacing: 1) {
-                Text(part.reference ?? "U\(partID)")
-                    .fontWeight(.semibold)
-                if !isPinHeader && !isXORGate && !usesAxialDiode { Text(valueLabel) }
-                if let oscillator = part.component as? CXO_DIP8 {
-                    Text(bench.clockFrequency(for: partID, source: oscillator).label)
+            if part.component is LED3mm {
+                let halfThickness = symbol.markings.flatMap { $0 }.map { abs($0.y) }.max() ?? 0
+                ComponentLettering(part: part, value: "LED", layout: ComponentLetteringLayout(
+                    center: bodyCenter, axis: CGPoint(x: 1, y: 0), bodyHalfThickness: halfThickness * scale,
+                    turns: bench.rotations[partID, default: 0]
+                ))
+            } else if let transistor = part.component as? Transistor {
+                ComponentLettering(part: part, value: transistor.designation.rawValue,
+                                   layout: ComponentLetteringLayout(
+                    bounds: geometry.artworkBounds(of: symbol), axis: CGPoint(x: 1, y: 0),
+                    turns: bench.rotations[partID, default: 0]
+                ))
+            } else if let letteringValue = part.componentLetteringValue,
+                      let first = symbol.terminals.first, let last = symbol.terminals.last {
+                let axis = CGPoint(x: last.position.x - first.position.x, y: last.position.y - first.position.y)
+                let isHorizontal = abs(axis.x) >= abs(axis.y)
+                let span = hypot(geometry.endpoint(last).x - geometry.endpoint(first).x,
+                                 geometry.endpoint(last).y - geometry.endpoint(first).y)
+                let halfThickness = artwork?.halfThickness(for: span)
+                    ?? (isHorizontal ? bodySize.height : bodySize.width) / 2
+                ComponentLettering(part: part, value: letteringValue,
+                                   layout: ComponentLetteringLayout(
+                    center: bodyCenter, axis: axis, bodyHalfThickness: halfThickness,
+                    turns: bench.rotations[partID, default: 0]
+                ))
+            } else {
+                VStack(spacing: 1) {
+                    Text(part.reference ?? "U\(partID)")
+                        .fontWeight(.semibold)
+                    if !isPinHeader && !isXORGate && !usesAxialDiode { Text(valueLabel) }
+                    if let oscillator = part.component as? CXO_DIP8 {
+                        Text(bench.clockFrequency(for: partID, source: oscillator).label)
+                    }
                 }
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(usesMAN74AFace ? Color(white: 0.85) : labelInk)
+                .position(labelPosition)
+                .allowsHitTesting(false)
             }
-            .font(.system(size: 10, design: .monospaced))
-            .foregroundStyle(usesMAN74AFace ? Color(white: 0.85) : labelInk)
-            .position(labelPosition)
-            .allowsHitTesting(false)
 
             ForEach(symbol.terminals) { pin in
                 terminal(pin)
@@ -349,7 +375,7 @@ struct SchematicSymbolView: View {
 enum AxialArtwork {
     case diode
     case resistor([ResistanceBand])
-    case smallCapacitor(marking: String?)
+    case smallCapacitor(marking: String)
     case polarizedCapacitor(marking: String)
 
     init?(part: WorkbenchPart, appearance: ComponentAppearance) {
@@ -361,7 +387,7 @@ enum AxialArtwork {
         case let capacitor as Capacitor:
             switch capacitor.kind {
             case .small:
-                self = .smallCapacitor(marking: Self.capacitorMarking(nanofarads: capacitor.value))
+                self = .smallCapacitor(marking: CapacitorLettering.ceramicMarking(nanofarads: capacitor.value))
             case .polarized:
                 let format = FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6))
                 let value = capacitor.value
@@ -374,18 +400,22 @@ enum AxialArtwork {
         }
     }
 
-    private static func capacitorMarking(nanofarads: Double) -> String? {
-        let picofarads = nanofarads * 1_000
-        for exponent in 0...9 {
-            let scaled = picofarads / pow(10, Double(exponent))
-            let digits = scaled.rounded()
-            guard (10...99).contains(digits), abs(scaled - digits) <= 4 * digits.ulp else { continue }
-            return "\(Int(digits))\(exponent)"
+    func halfThickness(for span: CGFloat) -> CGFloat {
+        switch self {
+        case .polarizedCapacitor: 10 * span / 60
+        default: 8 * span / 60
         }
-        // Values below 10 pF can use a single digit when they are whole picofarads.
-        let whole = picofarads.rounded()
-        guard (1...9).contains(whole), abs(picofarads - whole) <= 4 * whole.ulp else { return nil }
-        return String(Int(whole))
+    }
+
+    func bodyRect(for span: CGFloat) -> CGRect {
+        let unit = span / 60
+        let halfThickness = halfThickness(for: span)
+        switch self {
+        case .polarizedCapacitor:
+            return CGRect(x: 9 * unit, y: -halfThickness, width: 42 * unit, height: 2 * halfThickness)
+        default:
+            return CGRect(x: 11 * unit, y: -halfThickness, width: 38 * unit, height: 2 * halfThickness)
+        }
     }
 
     func draw(in context: GraphicsContext, first: CGPoint, second: CGPoint,
@@ -400,18 +430,12 @@ enum AxialArtwork {
         axial.translateBy(x: first.x, y: first.y)
         axial.rotate(by: .radians(atan2(dy, dx)))
         let unit = span / 60
-        let body: CGRect
+        let body = bodyRect(for: span)
         let cornerRadius: CGFloat
         switch self {
-        case .polarizedCapacitor:
-            body = CGRect(x: 9 * unit, y: -10 * unit, width: 42 * unit, height: 20 * unit)
-            cornerRadius = 4 * unit
-        case .smallCapacitor:
-            body = CGRect(x: 17 * unit, y: -8 * unit, width: 26 * unit, height: 16 * unit)
-            cornerRadius = 8 * unit
-        default:
-            body = CGRect(x: 11 * unit, y: -8 * unit, width: 38 * unit, height: 16 * unit)
-            cornerRadius = 5 * unit
+        case .polarizedCapacitor: cornerRadius = 4 * unit
+        case .smallCapacitor: cornerRadius = 8 * unit
+        default: cornerRadius = 5 * unit
         }
         let housing = Path(roundedRect: body, cornerRadius: cornerRadius)
         let trims = [1, 2].map { pin -> CGFloat in
@@ -478,11 +502,27 @@ enum AxialArtwork {
             axial.draw(Text("16 V").font(.system(size: 6.8 * unit, weight: .semibold))
                 .foregroundStyle(Color.white), at: CGPoint(x: printCenter, y: 4.5 * unit))
         case let .smallCapacitor(marking):
-            axial.fill(housing, with: .color(Color(red: 0.82, green: 0.47, blue: 0.16)))
-            if let marking {
-                axial.draw(Text(marking).font(.system(size: 8.5 * unit, weight: .bold))
-                    .foregroundStyle(Color.black), at: CGPoint(x: body.midX, y: body.midY))
-            }
+            axial.fill(housing, with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: Color(red: 0.97, green: 0.68, blue: 0.34), location: 0),
+                    .init(color: Color(red: 0.82, green: 0.47, blue: 0.16), location: 0.44),
+                    .init(color: Color(red: 0.66, green: 0.32, blue: 0.11), location: 1)
+                ]),
+                startPoint: CGPoint(x: body.midX, y: body.minY),
+                endPoint: CGPoint(x: body.midX, y: body.maxY)
+            ))
+            var printContext = axial
+            printContext.translateBy(x: body.midX, y: body.midY)
+            let turns = bench.rotations[partID, default: 0]
+            let axis = CGPoint(x: dx, y: dy).schematicRotated(turns)
+            let angle = abs(axis.x) >= abs(axis.y) ? 0.0 : -Double.pi / 2
+            printContext.rotate(by: .radians(angle - atan2(dy, dx) - Double(turns) * .pi / 2))
+            let text = printContext.resolve(Text(marking).font(.system(size: 8.5 * unit, weight: .bold))
+                .foregroundStyle(Color.black))
+            let width = text.measure(in: CGSize(width: CGFloat.infinity, height: CGFloat.infinity)).width
+            let scale = min(1, (body.width - 8 * unit) / width)
+            printContext.scaleBy(x: scale, y: scale)
+            printContext.draw(text, at: .zero)
         }
         axial.stroke(housing, with: .color(.black), lineWidth: 1.2 * unit)
     }

@@ -32,14 +32,19 @@ struct ImportedSymbolView: View {
         viewPoint(drawing.pinOffset(pin, turns: turns))
     }
 
+    private var resistor: Resistor? { part.component as? Resistor }
+    private var capacitor: Capacitor? { part.component as? Capacitor }
+    private var transistor: Transistor? { part.component as? Transistor }
+    private var led: Bool { part.component is LED3mm }
+
     private var value: String {
         if let resistor = part.component as? Resistor {
             return "\(resistor.value.formatted()) \(resistor.unit.rawValue)"
         }
-        if let capacitor = part.component as? Capacitor {
-            return "\(capacitor.value.formatted()) \(capacitor.kind.unit)"
-        }
-        if let transistor = part.component as? Transistor { return transistor.designation.rawValue }
+        if let capacitor { return CapacitorLettering.value(for: capacitor) }
+        if led { return "LED" }
+        if let transistor { return transistor.designation.rawValue }
+        if part.component is Diode1N4148 { return "1N4148" }
         return drawing.value
     }
 
@@ -66,7 +71,9 @@ struct ImportedSymbolView: View {
         let physicalEncoder = bench.componentAppearance == .physicalDIP ? part.component as? RotaryEncoder : nil
         let actuated = contact.map { $0.isPressed || $0.selectsThrow3 } ?? false
         let artwork = AxialArtwork(part: part, appearance: bench.componentAppearance)
-        let axialPins = artwork == nil ? nil : self.axialPins
+        let componentPins = axialPins
+        let axialPins = artwork == nil ? nil : componentPins
+        let letteringValue = (transistor != nil || componentPins != nil) ? part.componentLetteringValue : nil
         ZStack(alignment: .topLeading) {
             Canvas { context, _ in
                 if let artwork, let axialPins {
@@ -83,16 +90,7 @@ struct ImportedSymbolView: View {
                 }
                 for graphic in drawing.graphics
                 where contact == nil && physicalEncoder == nil && axialPins == nil && (displayBody == nil || graphic.fill == "background") {
-                    let points = graphic.points.map(point)
-                    let path = Path { path in
-                        switch graphic.kind {
-                        case .line: path.addLines(points)
-                        case .circle: path.addEllipse(in: CGRect(origin: points[0], size: .zero)
-                            .union(CGRect(origin: points[1], size: .zero)))
-                        case .arc:
-                            path.addLines(arc(through: points))
-                        }
-                    }
+                    let path = graphic.path(mapping: point)
                     if graphic.fill == "background" {
                         context.fill(path, with: .color(isSelected ? .schematicSelectionFill : Color(red: 1, green: 1, blue: 0.76)))
                     } else if graphic.fill == "outline" {
@@ -116,8 +114,8 @@ struct ImportedSymbolView: View {
                     }
                 }
                 for field in drawing.fields ?? [] {
+                    if letteringValue != nil && (field.key == "Reference" || field.key == "Value") { continue }
                     if field.key == "Reference" && part.component is WorkbenchPower { continue }
-                    if axialPins != nil, case .diode? = artwork, field.key == "Value" { continue }
                     let offset = CGPoint(x: field.offset.x * drawing.drawingScale - bounds.minX,
                                          y: field.offset.y * drawing.drawingScale - bounds.minY)
                     let text = field.key == "Reference" ? part.reference ?? part.name : value
@@ -188,7 +186,12 @@ struct ImportedSymbolView: View {
                         .accessibilityLabel("\(part.reference ?? part.name) · \(value)")
                         .contextMenu {
                             PartRotationCommands(rotate: rotate)
-                            if part.component is Resistor { Button("Set Resistance…", action: editResistance) }
+                            if resistor != nil {
+                                Button("Set Resistance…", action: editResistance)
+                            }
+                            if letteringValue != nil {
+                                ComponentLabelMenu(part: part, bench: bench)
+                            }
                             if part.component is Capacitor { Button("Set Capacitance…", action: editCapacitance) }
                             if let editProperties { Button("Properties…", action: editProperties) }
                             Button("Remove Part", role: .destructive) { bench.removePart(part.id) }
@@ -199,6 +202,28 @@ struct ImportedSymbolView: View {
                     anchors[.part(part.id)] = anchor
                 }
                 .position(x: target.midX, y: target.midY)
+
+            if let letteringValue, let transistor {
+                let visibleBounds = drawing.pins.filter { part.pins[$0.id] != nil }.reduce(target) { bounds, pin in
+                    bounds.union(CGRect(origin: endpoint(pin), size: .zero)).union(CGRect(origin: point(pin.end), size: .zero))
+                }
+                let emitter = drawing.pins.first { $0.id == transistor.pin(.emitter).number }.map(endpoint)
+                let collector = drawing.pins.first { $0.id == transistor.pin(.collector).number }.map(endpoint)
+                let axis = CGPoint(x: (emitter?.y ?? 1) - (collector?.y ?? 0),
+                                   y: (collector?.x ?? 0) - (emitter?.x ?? 0))
+                ComponentLettering(part: part, value: letteringValue,
+                                   layout: ComponentLetteringLayout(bounds: visibleBounds, axis: axis, turns: turns))
+            } else if let letteringValue, let pins = componentPins {
+                let axis = CGPoint(x: pins.second.x - pins.first.x, y: pins.second.y - pins.first.y)
+                let isHorizontal = abs(axis.x) >= abs(axis.y)
+                let halfThickness = artwork?.halfThickness(for: hypot(axis.x, axis.y))
+                    ?? (isHorizontal ? target.height : target.width) / 2
+                let center = axialPins == nil ? CGPoint(x: target.midX, y: target.midY)
+                    : CGPoint(x: (pins.first.x + pins.second.x) / 2, y: (pins.first.y + pins.second.y) / 2)
+                ComponentLettering(part: part, value: letteringValue, layout: ComponentLetteringLayout(
+                    center: center, axis: axis, bodyHalfThickness: halfThickness, turns: turns
+                ))
+            }
 
             let power = part.component is WorkbenchPower
             let discrete = part.component is Resistor || part.component is Capacitor
@@ -249,6 +274,21 @@ struct ImportedSymbolView: View {
             SchematicPinButton(terminal: terminal, bench: bench,
                                spacing: schematicPinSpacing(at: start, among: drawing.pins.map(endpoint)))
                 .position(start)
+        }
+    }
+
+}
+
+extension ImportedSymbol.Graphic {
+    func path(mapping point: (CGPoint) -> CGPoint) -> Path {
+        let points = points.map(point)
+        return Path { path in
+            switch kind {
+            case .line: path.addLines(points)
+            case .circle: path.addEllipse(in: CGRect(origin: points[0], size: .zero)
+                .union(CGRect(origin: points[1], size: .zero)))
+            case .arc: path.addLines(arc(through: points))
+            }
         }
     }
 

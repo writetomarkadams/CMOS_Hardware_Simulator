@@ -2,7 +2,7 @@ import SwiftUI
 
 struct TO92Package {
     let size = CGSize(width: 80, height: 80)
-    let body = CGRect(x: 6, y: 27, width: 68, height: 52)
+    let body = CGRect(x: 18, y: 12, width: 44, height: 40)
     let leads: [Pin]
     let endpoints: [Int: CGPoint]
 
@@ -19,29 +19,43 @@ struct TO92Package {
         })
     }
 
-    func drawHousing(in context: GraphicsContext, isSelected: Bool) {
-        let face = body
-        let shoulder = face.minY + 34
-        let housing = Path { path in
-            path.move(to: CGPoint(x: face.minX + 5, y: face.maxY))
-            path.addQuadCurve(to: CGPoint(x: face.minX, y: face.maxY - 12),
-                              control: CGPoint(x: face.minX, y: face.maxY - 3))
-            path.addLine(to: CGPoint(x: face.minX, y: shoulder))
-            path.addCurve(to: CGPoint(x: face.midX, y: face.minY),
-                          control1: CGPoint(x: face.minX, y: shoulder - 19),
-                          control2: CGPoint(x: face.midX - 19, y: face.minY))
-            path.addCurve(to: CGPoint(x: face.maxX, y: shoulder),
-                          control1: CGPoint(x: face.midX + 19, y: face.minY),
-                          control2: CGPoint(x: face.maxX, y: shoulder - 19))
-            path.addLine(to: CGPoint(x: face.maxX, y: face.maxY - 12))
-            path.addQuadCurve(to: CGPoint(x: face.maxX - 5, y: face.maxY),
-                              control: CGPoint(x: face.maxX, y: face.maxY - 3))
-            path.closeSubpath()
+    var artworkBounds: CGRect {
+        endpoints.values.reduce(body) { $0.union(CGRect(origin: $1, size: .zero)) }
+    }
+
+    func leadStart(for endpoint: CGPoint) -> CGPoint {
+        CGPoint(x: body.midX + 0.7 * (endpoint.x - body.midX), y: body.maxY - 3)
+    }
+
+    func leadPath(to endpoint: CGPoint, trim: CGFloat = 0) -> Path {
+        let start = leadStart(for: endpoint)
+        return Path { path in
+            path.addLines([
+                start,
+                CGPoint(x: start.x, y: body.maxY + 3),
+                CGPoint(x: endpoint.x, y: endpoint.y - 5),
+                CGPoint(x: endpoint.x, y: endpoint.y - trim)
+            ])
         }
-        context.stroke(housing, with: .color(isSelected ? .cyan : .black),
-                       style: StrokeStyle(lineWidth: 3, lineJoin: .round))
-        context.stroke(housing, with: .color(.black),
-                       style: StrokeStyle(lineWidth: 1.25, lineJoin: .round))
+    }
+
+    func drawArtwork(in context: GraphicsContext, isSelected: Bool, isOpen: (Int) -> Bool) {
+        for (number, endpoint) in endpoints {
+            let lead = leadPath(to: endpoint, trim: isOpen(number) ? 2.5 : 0)
+            context.stroke(lead, with: .color(Color(white: 0.29)), style: StrokeStyle(lineWidth: 4, lineJoin: .round))
+            context.stroke(lead, with: .color(Color(white: 0.76)), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+        }
+
+        let housing = Path(roundedRect: body, cornerRadius: 2)
+        let face = body.insetBy(dx: 1.5, dy: 1.5)
+        context.fill(housing, with: .linearGradient(Gradient(colors: [Color(white: 0.27), Color(white: 0.08)]),
+                     startPoint: CGPoint(x: body.minX, y: body.minY),
+                     endPoint: CGPoint(x: body.maxX, y: body.maxY)))
+        context.fill(Path(roundedRect: face, cornerRadius: 1), with: .linearGradient(
+            Gradient(colors: [Color(white: 0.17), Color(white: 0.12)]),
+            startPoint: CGPoint(x: face.midX, y: face.minY), endPoint: CGPoint(x: face.midX, y: face.maxY)
+        ))
+        context.stroke(housing, with: .color(isSelected ? .cyan : Color(white: 0.08)), lineWidth: isSelected ? 2 : 1)
     }
 }
 
@@ -56,18 +70,32 @@ struct TO92PackageView: View {
 
     var body: some View {
         let face = package.body
+        let turns = bench.rotations[part.id, default: 0]
+        let lettering = ComponentLetteringLayout(bounds: package.artworkBounds, axis: CGPoint(x: 1, y: 0), turns: turns)
         ZStack(alignment: .topLeading) {
             Canvas { context, _ in
-                context.draw(Text(transistor.designation.rawValue)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color.black), at: CGPoint(x: face.midX, y: face.minY + 18))
+                if part.labelVisibility.showsValue {
+                    var marking = context
+                    marking.translateBy(x: face.midX, y: face.midY)
+                    marking.rotate(by: .degrees(lettering.localTextAngle))
+                    let designation = transistor.designation.rawValue
+                    let split = designation.index(designation.startIndex, offsetBy: 2)
+                    let lines = [designation[..<split], designation[split...]]
+                    for (index, line) in lines.enumerated() {
+                        marking.draw(Text(verbatim: String(line))
+                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Color(white: 0.83)),
+                            at: CGPoint(x: 0, y: index == 0 ? -5 : 5))
+                    }
+                }
                 for lead in package.leads {
-                    let end = package.endpoints[lead.number]!
-                    context.draw(Text(lead.name).font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.black), at: CGPoint(x: end.x, y: end.y - 12))
-                    let pad = CGRect(x: end.x - 4.5, y: end.y - 4.5, width: 9, height: 9)
-                    context.fill(Path(ellipseIn: pad), with: .color(Color(red: 0.86, green: 0.08, blue: 0.05)))
-                    context.fill(Path(ellipseIn: pad.insetBy(dx: 2, dy: 2)), with: .color(.white))
+                    let endpoint = package.endpoints[lead.number]!
+                    let start = package.leadStart(for: endpoint)
+                    var terminalMarking = context
+                    terminalMarking.translateBy(x: (start.x + endpoint.x) / 2 + 6.5, y: face.maxY + 9)
+                    terminalMarking.rotate(by: .degrees(-Double(turns * 90)))
+                    terminalMarking.draw(Text(lead.name).font(.system(size: 8, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color.primary), at: .zero)
                 }
             }
             .allowsHitTesting(false)
@@ -79,11 +107,14 @@ struct TO92PackageView: View {
                 .onTapGesture(perform: select)
                 .contextMenu {
                     PartRotationCommands(rotate: rotate)
+                    ComponentLabelMenu(part: part, bench: bench)
                     Button("Properties…", action: editProperties)
                     Button("Remove Part", role: .destructive) { bench.removePart(part.id) }
                 }
                 .position(x: face.midX, y: face.midY)
                 .accessibilityLabel(part.label)
+
+            ComponentLettering(part: part, value: nil, layout: lettering)
 
             ForEach(package.leads) { lead in
                 SchematicPinButton(terminal: WorkbenchTerminal(partID: part.id, pinNumber: lead.number), bench: bench)

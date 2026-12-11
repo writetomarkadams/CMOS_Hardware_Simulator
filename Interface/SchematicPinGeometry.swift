@@ -35,6 +35,14 @@ struct SchematicSymbolGeometry {
                        y: local.y * Self.scale - origin.y + padding)
     }
 
+    func artworkBounds(of symbol: KiCadSymbol) -> CGRect {
+        let body = CGRect(origin: point(symbol.body.origin),
+                          size: CGSize(width: symbol.body.width * Self.scale, height: symbol.body.height * Self.scale))
+        let markings = symbol.markings.flatMap { $0 } + symbol.filledMarkings.flatMap { $0 } + symbol.polygon
+        let leads = symbol.terminals.flatMap { [endpoint($0), point($0.position), point($0.bodyEnd)] }
+        return body.including(markings.map(point)).including(leads)
+    }
+
     func endpoint(_ pin: KiCadSymbol.Terminal) -> CGPoint {
         WorkbenchWire.snap(point(pin.position))
     }
@@ -91,6 +99,7 @@ struct SchematicPartGeometry {
 
     let packageLayout: MultiUnitSchematicLayout?
     let to92Package: TO92Package?
+    let ledPackage: LEDPhysicalPackage?
 
     private let originHeight: CGFloat
 
@@ -119,6 +128,15 @@ struct SchematicPartGeometry {
             packageLayout = nil
         }
         to92Package = appearance == .physicalDIP ? TO92Package(part: part) : nil
+        ledPackage = appearance == .physicalDIP && part.component is LED3mm
+            ? LEDPhysicalPackage(appearance: part.ledPhysicalAppearance) : nil
+        if let ledPackage {
+            size = ledPackage.size
+            pins = ledPackage.endpoints
+            // Retain the physical placement pivot from the original LED schematic frame.
+            originHeight = 12 * WorkbenchWire.gridSpacing
+            return
+        }
         if let to92Package {
             size = to92Package.size
             pins = to92Package.endpoints
@@ -176,6 +194,85 @@ struct SchematicPartGeometry {
             : size.height
     }
 
+    /// Artwork and visible leads in world coordinates. The layout frame still owns the rotation pivot.
+    func artworkBounds(for part: WorkbenchPart, at position: CGPoint, turns: Int,
+                       appearance: ComponentAppearance) -> CGRect? {
+        guard let local = localArtworkBounds(for: part, turns: turns, appearance: appearance) else { return nil }
+        let margin: CGFloat = 4
+        return worldBounds(of: local, at: position, turns: turns, imported: part.importedSymbol != nil)
+            .insetBy(dx: -margin, dy: -margin)
+    }
+
+    func placementBounds(for part: WorkbenchPart, at position: CGPoint, turns: Int,
+                         appearance: ComponentAppearance) -> CGRect {
+        artworkBounds(for: part, at: position, turns: turns, appearance: appearance)
+            ?? worldBounds(of: CGRect(origin: .zero, size: size), at: position, turns: turns,
+                           imported: part.importedSymbol != nil)
+    }
+
+    private func worldBounds(of rect: CGRect, at position: CGPoint, turns: Int, imported: Bool) -> CGRect {
+        let origin = canvasOrigin(at: position, imported: imported)
+        let corners = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.maxY)]
+        return corners.reduce(CGRect.null) { bounds, point in
+            let offset = CGPoint(x: point.x - size.width / 2, y: point.y - size.height / 2)
+                .schematicRotated(turns)
+            return bounds.union(CGRect(origin: CGPoint(x: origin.x + offset.x, y: origin.y + offset.y), size: .zero))
+        }
+    }
+
+    private func localArtworkBounds(for part: WorkbenchPart, turns: Int, appearance: ComponentAppearance) -> CGRect? {
+        if let ledPackage {
+            let body = ledPackage.appearance == .side
+                ? ledPackage.lens.boundingRect.union(ledPackage.sideFlange) : ledPackage.lens.boundingRect
+            return body.including(pins.values)
+        }
+        if let to92Package { return to92Package.artworkBounds }
+        if appearance == .physicalDIP, let package = DIPPackage(part: part) {
+            return package.body.including(pins.values)
+        }
+        // These views supply their own anchors for bespoke artwork.
+        if part.component is RotaryEncoder || part.component is MechanicalSwitch || part.component is SevenSegmentDisplay {
+            return nil
+        }
+        let drawing = part.importedSymbol
+        func localPin(_ point: CGPoint) -> CGPoint {
+            drawing == nil ? point : CGPoint(x: point.x + size.width / 2, y: point.y + size.height / 2)
+        }
+        let endpoints = pins.values.map(localPin)
+        if let artwork = AxialArtwork(part: part, appearance: appearance), let pin1 = pins[1], let pin2 = pins[2],
+           pin1 != pin2 {
+            let first = localPin(pin1)
+            let dx = pin2.x - pin1.x
+            let dy = pin2.y - pin1.y
+            let transform = CGAffineTransform(translationX: first.x, y: first.y).rotated(by: atan2(dy, dx))
+            return artwork.bodyRect(for: hypot(dx, dy)).applying(transform).including(endpoints)
+        }
+        if let drawing {
+            func point(_ original: CGPoint) -> CGPoint {
+                let scaled = CGPoint(x: original.x * drawing.drawingScale, y: original.y * drawing.drawingScale)
+                return localPin(drawing.localReflection(scaled, turns: turns))
+            }
+            let graphics = drawing.graphics.reduce(CGRect.null) { bounds, graphic in
+                bounds.union(graphic.path(mapping: point).boundingRect)
+            }
+            let leadPoints = drawing.pins.filter { pins[$0.id] != nil }.flatMap { [point($0.position), point($0.end)] }
+            let bounds = graphics.including(leadPoints).including(endpoints)
+            return bounds.isNull ? nil : bounds
+        }
+        if let packageLayout {
+            return packageLayout.units.reduce(CGRect.null) { bounds, unit in
+                let geometry = SchematicSymbolGeometry(symbol: unit.symbol, part: unit.part, appearance: appearance)
+                let unitBounds = geometry.artworkBounds(of: unit.symbol).offsetBy(dx: unit.origin.x, dy: unit.origin.y)
+                return bounds.union(unitBounds)
+            }
+        }
+        if let symbol = part.librarySymbol(for: appearance) {
+            let geometry = SchematicSymbolGeometry(symbol: symbol, part: part, appearance: appearance)
+            return geometry.artworkBounds(of: symbol)
+        }
+        return nil
+    }
+
     func canvasOrigin(at position: CGPoint, imported: Bool) -> CGPoint {
         let origin = WorkbenchWire.snap(position)
         if imported { return origin }
@@ -185,7 +282,7 @@ struct SchematicPartGeometry {
     func location(of number: Int, at position: CGPoint, turns: Int, imported: Bool) -> CGPoint? {
         guard var offset = pins[number] else { return nil }
         let origin = canvasOrigin(at: position, imported: imported)
-        if !imported || to92Package != nil {
+        if !imported || to92Package != nil || ledPackage != nil {
             offset = CGPoint(x: offset.x - size.width / 2, y: offset.y - size.height / 2)
         }
         offset = offset.schematicRotated(turns)
@@ -316,4 +413,10 @@ func schematicPinLead(from endpoint: CGPoint, toward original: CGPoint, trim: CG
     let start = CGPoint(x: endpoint.x + inward.dx * trim, y: endpoint.y + inward.dy * trim)
     let axis = inward.dx != 0 ? CGPoint(x: start.x, y: original.y) : CGPoint(x: original.x, y: start.y)
     return [start, axis]
+}
+
+private extension CGRect {
+    func including(_ points: some Sequence<CGPoint>) -> CGRect {
+        points.reduce(self) { $0.union(CGRect(origin: $1, size: .zero)) }
+    }
 }

@@ -8,6 +8,8 @@ enum NetLabelDirection: Equatable {
         let outward: CGPoint
         if appearance == .physicalDIP, TO92Package(part: part) != nil {
             outward = CGPoint(x: 0, y: 1)
+        } else if appearance == .physicalDIP, part.component is LED3mm {
+            outward = LEDPhysicalPackage(appearance: part.ledPhysicalAppearance).outward(for: number)
         } else if appearance == .physicalDIP, let package = DIPPackage(part: part) {
             outward = CGPoint(x: package.isLeft(number) ? -1 : 1, y: 0)
         } else if let drawing = part.importedSymbol, let pin = drawing.pins.first(where: { $0.id == number }) {

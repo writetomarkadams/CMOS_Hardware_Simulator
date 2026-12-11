@@ -92,7 +92,7 @@ struct KiCadSymbol {
     }()
 
     static let axialResistor = axialPackage(halfBodyWidth: 2.413)
-    static let axialSmallCapacitor = axialPackage(halfBodyWidth: 1.651)
+    static let axialSmallCapacitor = axialPackage(halfBodyWidth: 2.413)
 
     static let axialPolarizedCapacitor = axialPackage(halfBodyWidth: 2.667, halfBodyHeight: 1.27)
 
@@ -110,22 +110,23 @@ struct KiCadSymbol {
         )
     }
 
+    // Match Device:LED proportions against R_Small on the same KiCad grid.
     static let led3mm = Self(
-        body: CGRect(x: -2.54, y: -5.08, width: 5.08, height: 7.62),
+        body: CGRect(x: -1.27, y: -1.27, width: 2.54, height: 2.54),
         markings: [
-            [CGPoint(x: -2.54, y: -2.54), CGPoint(x: -2.54, y: 2.54)],
-            [CGPoint(x: -2.54, y: 0), CGPoint(x: 2.54, y: -2.54),
-             CGPoint(x: 2.54, y: 2.54), CGPoint(x: -2.54, y: 0)],
-            [CGPoint(x: -1.27, y: -3.18), CGPoint(x: -3.81, y: -5.72),
-             CGPoint(x: -2.54, y: -5.72), CGPoint(x: -3.81, y: -5.72), CGPoint(x: -3.81, y: -4.45)],
-            [CGPoint(x: 1.27, y: -3.18), CGPoint(x: -1.27, y: -5.72),
-             CGPoint(x: 0, y: -5.72), CGPoint(x: -1.27, y: -5.72), CGPoint(x: -1.27, y: -4.45)]
+            [CGPoint(x: -1.27, y: -1.27), CGPoint(x: -1.27, y: 1.27)],
+            [CGPoint(x: -1.27, y: 0), CGPoint(x: 1.27, y: -1.27),
+             CGPoint(x: 1.27, y: 1.27), CGPoint(x: -1.27, y: 0)],
+            [CGPoint(x: -3.048, y: 0.762), CGPoint(x: -4.572, y: 2.286),
+             CGPoint(x: -3.81, y: 2.286), CGPoint(x: -4.572, y: 2.286), CGPoint(x: -4.572, y: 1.524)],
+            [CGPoint(x: -1.778, y: 0.762), CGPoint(x: -3.302, y: 2.286),
+             CGPoint(x: -2.54, y: 2.286), CGPoint(x: -3.302, y: 2.286), CGPoint(x: -3.302, y: 1.524)]
         ],
         terminals: [
-            Terminal(id: 1, name: "K", style: "line", position: CGPoint(x: -7.62, y: 0),
-                     inward: CGVector(dx: 1, dy: 0), length: 5.08),
-            Terminal(id: 2, name: "A", style: "line", position: CGPoint(x: 7.62, y: 0),
-                     inward: CGVector(dx: -1, dy: 0), length: 5.08)
+            Terminal(id: 1, name: "K", style: "line", position: CGPoint(x: -3.81, y: 0),
+                     inward: CGVector(dx: 1, dy: 0), length: 2.54),
+            Terminal(id: 2, name: "A", style: "line", position: CGPoint(x: 3.81, y: 0),
+                     inward: CGVector(dx: -1, dy: 0), length: 2.54)
         ]
     )
 

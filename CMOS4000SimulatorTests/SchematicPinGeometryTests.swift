@@ -198,7 +198,7 @@ struct SchematicPinGeometryTests {
         bench.setCapacitance(22, for: capacitor)
         #expect(marking() == "223")
         bench.setCapacitance(0.0047, for: capacitor)
-        #expect(marking() == nil)
+        #expect(marking() == "4p7")
 
         let position = CGPoint(x: 50, y: 110)
         for turns in 0..<4 {

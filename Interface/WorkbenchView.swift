@@ -94,6 +94,7 @@ struct WorkbenchView: View {
     private struct Placement {
         let archive: WorkbenchArchive
         let anchor: CGPoint
+        let singlePartRotation: Int?
         let outlines: [CGRect]
         let routes: [[CGPoint]]
     }
@@ -251,14 +252,14 @@ struct WorkbenchView: View {
             let frame = camera.canvasFrame(in: viewport.size, extent: canvasExtent)
             let worldOrigin = frame.origin
             let screenOrigin = camera.screenPoint(at: worldOrigin)
-            let pinLocations = displayedPinLocations()
+            let (pinLocations, artworkBounds) = displayedPartGeometry()
             let movement = dragCancelled ? nil : drag
             canvasBackground
                 .overlay(alignment: .topLeading) {
                     canvas(worldOrigin: worldOrigin)
                         .frame(width: frame.width, height: frame.height, alignment: .topLeading)
                         .backgroundPreferenceValue(CanvasBounds.self) { anchors in
-                            wireLayer(anchors: anchors, pinLocations: pinLocations, movement: movement,
+                            wireLayer(anchors: anchors, pinLocations: pinLocations, artworkBounds: artworkBounds, movement: movement,
                                       worldOrigin: worldOrigin, viewport: viewport.size)
                         }
                         .overlay {
@@ -676,18 +677,23 @@ struct WorkbenchView: View {
             componentAppearance: Binding(get: { bench.componentAppearance }, set: { appearance in
                 bench.hoveredTerminal = nil
                 bench.setComponentAppearance(appearance)
-                if let archive = placement?.archive { beginPlacement(archive) }
+                if let placement {
+                    beginPlacement(placement.archive, rotation: placement.singlePartRotation, keepPointer: true)
+                }
             }),
             zoomIn: { zoom(by: 1.25) }, zoomOut: { zoom(by: 0.8) },
             resetZoom: resetZoom, fitCircuit: fitCircuit,
             powerMode: Binding(get: { bench.powerMode }, set: bench.setPowerMode),
-            canUndo: bench.canUndo, canRedo: bench.canRedo, canRotate: selectedParts.count == 1,
+            canUndo: bench.canUndo, canRedo: bench.canRedo, canRotate: placement.map { $0.singlePartRotation != nil } ?? (selectedParts.count == 1),
             hasCircuit: bench.hasCircuit, canClear: canClear, zoom: camera.scale
         )
     }
 
     private func rotateSelected(_ steps: Int) {
-        if selectedParts.count == 1, let id = selectedParts.first {
+        if let placement {
+            guard let turns = placement.singlePartRotation else { return }
+            beginPlacement(placement.archive, rotation: (turns + steps + 4) % 4, keepPointer: true)
+        } else if selectedParts.count == 1, let id = selectedParts.first {
             rotationAction(for: id)(steps)
         }
     }
@@ -784,7 +790,7 @@ struct WorkbenchView: View {
     }
 
     private func revealFinding(_ target: CircuitFinding.Target) {
-        guard let point = target.location(pins: displayedPinLocations(), junctions: bench.junctions,
+        guard let point = target.location(pins: displayedPartGeometry().pins, junctions: bench.junctions,
                                           partBounds: occupiedBounds, wires: bench.wires) else { return }
         camera.center(on: point, in: viewportSize)
     }
@@ -1073,26 +1079,23 @@ struct WorkbenchView: View {
         return true
     }
 
-    private func beginPlacement(_ archive: WorkbenchArchive) {
+    private func beginPlacement(_ archive: WorkbenchArchive, rotation: Int? = nil, keepPointer: Bool = false) {
         guard let circuit = try? archive.makeCircuit(), !circuit.parts.isEmpty else { return }
         textPlacement = nil
         selectedTextAnnotation = nil
         endProbePlacement()
         var pinLocations: [WorkbenchTerminal: CGPoint] = [:]
+        let singlePartRotation = circuit.parts.count == 1 ? rotation ?? circuit.rotations[circuit.parts[0].id, default: 0] : nil
         let outlines = circuit.parts.map { part in
             let position = circuit.positions[part.id] ?? CGPoint(x: 20, y: 20)
-            let turns = circuit.rotations[part.id, default: 0]
+            let turns = singlePartRotation ?? circuit.rotations[part.id, default: 0]
             let geometry = SchematicPartGeometry(part: part, turns: turns, appearance: bench.componentAppearance)
             let imported = part.importedSymbol != nil
             for pin in geometry.pins.keys {
                 pinLocations[WorkbenchTerminal(partID: part.id, pinNumber: pin)] =
                     geometry.location(of: pin, at: position, turns: turns, imported: imported)
             }
-            let center = geometry.canvasOrigin(at: position, imported: imported)
-            let size = turns.isMultiple(of: 2) ? geometry.size
-                : CGSize(width: geometry.size.height, height: geometry.size.width)
-            return CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
-                          width: size.width, height: size.height)
+            return geometry.placementBounds(for: part, at: position, turns: turns, appearance: bench.componentAppearance)
         }
         func location(_ endpoint: WorkbenchTerminal) -> CGPoint? {
             endpoint.isJunction ? archive.junctions[endpoint.pinNumber] : pinLocations[endpoint]
@@ -1103,8 +1106,9 @@ struct WorkbenchView: View {
             return wire.route(from: first, to: second)
         }
         let bounds = outlines.reduce(CGRect.null) { $0.union($1) }
-        placementPointer = nil
-        placement = Placement(archive: archive, anchor: bounds.center, outlines: outlines, routes: routes)
+        if !keepPointer { placementPointer = nil }
+        placement = Placement(archive: archive, anchor: bounds.center, singlePartRotation: singlePartRotation,
+                              outlines: outlines, routes: routes)
         canvasFocused = true
     }
 
@@ -1137,7 +1141,8 @@ struct WorkbenchView: View {
         }
         .gesture(SpatialTapGesture().onEnded { tap in
             let delta = placementOffset(placement, at: tap.location)
-            if let ids = try? bench.pasteParts(placement.archive, by: CGSize(width: delta.x, height: delta.y)) {
+            if let ids = try? bench.pasteParts(placement.archive, by: CGSize(width: delta.x, height: delta.y),
+                                              singlePartRotation: placement.singlePartRotation) {
                 selectedParts = ids
             }
             self.placement = nil
@@ -1146,30 +1151,32 @@ struct WorkbenchView: View {
         .accessibilityHidden(true)
     }
 
-    private func displayedPinLocations() -> [WorkbenchTerminal: CGPoint] {
-        bench.parts.reduce(into: [:]) { result, part in
+    private func displayedPartGeometry() -> (pins: [WorkbenchTerminal: CGPoint], artworkBounds: [Int: CGRect]) {
+        var pins: [WorkbenchTerminal: CGPoint] = [:]
+        var bounds: [Int: CGRect] = [:]
+        let appearance = bench.componentAppearance
+        for part in bench.parts {
             let turns = bench.rotations[part.id, default: 0]
-            let layout = SchematicPartGeometry(part: part, turns: turns, appearance: bench.componentAppearance)
+            let layout = SchematicPartGeometry(part: part, turns: turns, appearance: appearance)
             let position = displayedPosition(of: part.id)
             for number in layout.pins.keys {
-                result[WorkbenchTerminal(partID: part.id, pinNumber: number)] =
+                pins[WorkbenchTerminal(partID: part.id, pinNumber: number)] =
                     layout.location(of: number, at: position, turns: turns, imported: part.importedSymbol != nil)
             }
+            bounds[part.id] = layout.artworkBounds(for: part, at: position, turns: turns, appearance: appearance)
         }
+        return (pins, bounds)
     }
 
     private func pinMarkers(at locations: [WorkbenchTerminal: CGPoint], worldOrigin: CGPoint) -> some View {
         let explicitNoConnects = Set(bench.parts.flatMap { part in
             (part.importedSymbol?.noConnectPins ?? []).map { WorkbenchTerminal(partID: part.id, pinNumber: $0) }
         })
-        let packageIDs = bench.componentAppearance == .physicalDIP
-            ? Set(bench.parts.filter { $0.component is Transistor }.map(\.id)) : []
         return Canvas { context, _ in
             var context = context
             context.translateBy(x: -worldOrigin.x, y: -worldOrigin.y)
             for (terminal, point) in locations {
-                if !packageIDs.contains(terminal.partID),
-                   bench.showsOpenPinMarker(terminal, explicitNoConnect: explicitNoConnects.contains(terminal)) {
+                if bench.showsOpenPinMarker(terminal, explicitNoConnect: explicitNoConnects.contains(terminal)) {
                     let ring = CGRect(x: point.x - 2.5, y: point.y - 2.5, width: 5, height: 5)
                     context.stroke(Path(ellipseIn: ring), with: .color(Color(red: 0.65, green: 0, blue: 0)), lineWidth: 1)
                 }
@@ -1199,7 +1206,8 @@ struct WorkbenchView: View {
     }
 
     private func wireLayer(anchors: [CanvasItem: Anchor<CGRect>], pinLocations: [WorkbenchTerminal: CGPoint],
-                           movement: Workbench.Movement?, worldOrigin: CGPoint, viewport: CGSize) -> some View {
+                           artworkBounds: [Int: CGRect], movement: Workbench.Movement?,
+                           worldOrigin: CGPoint, viewport: CGSize) -> some View {
         GeometryReader { geometry in
             let junctions = displayedJunctions(movement: movement)
             let location: (WorkbenchTerminal) -> CGPoint? = { endpoint in
@@ -1245,6 +1253,7 @@ struct WorkbenchView: View {
                 return (id, geometry[anchor].offsetBy(dx: worldOrigin.x, dy: worldOrigin.y))
             }
 
+            let selectionBounds = Dictionary(uniqueKeysWithValues: partBounds).merging(artworkBounds) { _, artwork in artwork }
             let bounds = measuredBounds(parts: partBounds.map(\.1), routes: routes.map(\.path),
                                         junctions: Array(junctions.values), marks: bench.schematicMarks)
             let fit = FitLayout(requested: fitOnOpen, viewport: viewport,
@@ -1254,7 +1263,7 @@ struct WorkbenchView: View {
                 Canvas { context, _ in
                     var context = context
                     context.translateBy(x: -worldOrigin.x, y: -worldOrigin.y)
-                    // Pads are inside the TO-92 body, so wires must paint over its housing.
+                    // Wires paint above the package and terminate on the visible leads.
                     if bench.componentAppearance == .physicalDIP {
                         for part in bench.parts {
                             guard let package = TO92Package(part: part) else { continue }
@@ -1266,7 +1275,11 @@ struct WorkbenchView: View {
                             housingContext.translateBy(x: origin.x, y: origin.y)
                             housingContext.rotate(by: .degrees(Double(turns * 90)))
                             housingContext.translateBy(x: -package.size.width / 2, y: -package.size.height / 2)
-                            package.drawHousing(in: housingContext, isSelected: selectedParts.contains(part.id))
+                            package.drawArtwork(in: housingContext, isSelected: selectedParts.contains(part.id)) { pin in
+                                let terminal = WorkbenchTerminal(partID: part.id, pinNumber: pin)
+                                return bench.showsOpenPinMarker(terminal,
+                                    explicitNoConnect: part.importedSymbol?.noConnectPins.contains(pin) == true)
+                            }
                         }
                     }
                     for route in routes {
@@ -1296,7 +1309,7 @@ struct WorkbenchView: View {
                     }
 
                     if case .component(let id) = bench.selectedCircuitFinding?.target,
-                       let bounds = partBounds.first(where: { $0.0 == id })?.1 {
+                       let bounds = selectionBounds[id] {
                         let inset = 5 / camera.scale
                         let outline = Path(roundedRect: bounds.insetBy(dx: -inset, dy: -inset),
                                            cornerRadius: inset)
@@ -1407,7 +1420,7 @@ struct WorkbenchView: View {
                 }
             }
             .accessibilityHidden(true)
-            .onChange(of: Dictionary(uniqueKeysWithValues: partBounds), initial: true) { _, bounds in
+            .onChange(of: selectionBounds, initial: true) { _, bounds in
                 occupiedBounds = bounds
             }
             .onChange(of: fit, initial: true) { _, layout in
@@ -1949,7 +1962,15 @@ struct WorkbenchView: View {
 
     @ViewBuilder
     private func partCard(_ part: WorkbenchPart, geometry: SchematicPartGeometry) -> some View {
-        if let package = geometry.to92Package, let transistor = part.component as? Transistor {
+        if let package = geometry.ledPackage {
+            LEDPhysicalView(package: package, part: part, bench: bench,
+                            isSelected: selectedParts.contains(part.id),
+                            select: { selectPart(part.id) }, rotate: rotationAction(for: part.id))
+                .accessibilityAddTraits(selectedParts.contains(part.id) ? .isSelected : [])
+                .transformAnchorPreference(key: CanvasBounds.self, value: .bounds) { bounds, anchor in
+                    bounds[.part(part.id)] = anchor
+                }
+        } else if let package = geometry.to92Package, let transistor = part.component as? Transistor {
             TO92PackageView(package: package, part: part, transistor: transistor, bench: bench,
                             select: { selectPart(part.id) },
                             rotate: rotationAction(for: part.id), editProperties: { editingTransistor = part })
