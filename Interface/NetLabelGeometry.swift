@@ -10,6 +10,8 @@ enum NetLabelDirection: Equatable {
             outward = CGPoint(x: 0, y: 1)
         } else if appearance == .physicalDIP, part.component is LED3mm {
             outward = LEDPhysicalPackage(appearance: part.ledPhysicalAppearance).outward(for: number)
+        } else if appearance == .physicalDIP, part.component is CXO_DIP8 {
+            outward = CXOPhysicalPackage().outward(for: number)
         } else if appearance == .physicalDIP, let package = DIPPackage(part: part) {
             outward = CGPoint(x: package.isLeft(number) ? -1 : 1, y: 0)
         } else if let drawing = part.importedSymbol, let pin = drawing.pins.first(where: { $0.id == number }) {
@@ -52,7 +54,7 @@ struct NetLabelGeometry {
     let badgeAnchor: UnitPoint
     let rotation: Double
 
-    init(direction: NetLabelDirection, row: Int) {
+    init(direction: NetLabelDirection, row: Int, terminalInset: CGFloat = 0) {
         let rowOffset = CGFloat(row) * Self.rowSpacing
         if direction == .junction {
             // The diagonal leaves orthogonal wire routes visibly distinct at the junction.
@@ -66,7 +68,8 @@ struct NetLabelGeometry {
         let reverse = direction == .left || direction == .up
         let turns = direction == .up || direction == .down ? 1 : 0
         let elbow = CGPoint(x: reverse ? -Self.gap / 2 : Self.gap / 2, y: 0)
-        let end = CGPoint(x: reverse ? -Self.gap : Self.gap, y: -rowOffset)
+        let distance = Self.gap + terminalInset
+        let end = CGPoint(x: reverse ? -distance : distance, y: -rowOffset)
         badgePoint = end.schematicRotated(turns)
         leader = [.zero, elbow.schematicRotated(turns), badgePoint]
         badgeAnchor = reverse ? .trailing : .leading

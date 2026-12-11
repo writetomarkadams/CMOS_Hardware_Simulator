@@ -100,6 +100,7 @@ struct SchematicPartGeometry {
     let packageLayout: MultiUnitSchematicLayout?
     let to92Package: TO92Package?
     let ledPackage: LEDPhysicalPackage?
+    let cxoPackage: CXOPhysicalPackage?
 
     private let originHeight: CGFloat
 
@@ -130,6 +131,13 @@ struct SchematicPartGeometry {
         to92Package = appearance == .physicalDIP ? TO92Package(part: part) : nil
         ledPackage = appearance == .physicalDIP && part.component is LED3mm
             ? LEDPhysicalPackage(appearance: part.ledPhysicalAppearance) : nil
+        cxoPackage = appearance == .physicalDIP && part.component is CXO_DIP8 ? CXOPhysicalPackage() : nil
+        if let cxoPackage {
+            size = cxoPackage.size
+            pins = cxoPackage.endpoints
+            originHeight = SchematicPartGeometry(part: part, turns: turns).size.height
+            return
+        }
         if let ledPackage {
             size = ledPackage.size
             pins = ledPackage.endpoints
@@ -227,6 +235,7 @@ struct SchematicPartGeometry {
             return body.including(pins.values)
         }
         if let to92Package { return to92Package.artworkBounds }
+        if let cxoPackage { return cxoPackage.body }
         if appearance == .physicalDIP, let package = DIPPackage(part: part) {
             return package.body.including(pins.values)
         }
@@ -282,7 +291,7 @@ struct SchematicPartGeometry {
     func location(of number: Int, at position: CGPoint, turns: Int, imported: Bool) -> CGPoint? {
         guard var offset = pins[number] else { return nil }
         let origin = canvasOrigin(at: position, imported: imported)
-        if !imported || to92Package != nil || ledPackage != nil {
+        if !imported || to92Package != nil || ledPackage != nil || cxoPackage != nil {
             offset = CGPoint(x: offset.x - size.width / 2, y: offset.y - size.height / 2)
         }
         offset = offset.schematicRotated(turns)
@@ -341,6 +350,7 @@ extension WorkbenchPart {
         case let capacitor as Capacitor: symbol = KiCadSymbol.capacitors[capacitor.kind]
         case is Resistor: symbol = KiCadSymbol.smallResistor
         case is LED3mm: symbol = KiCadSymbol.led3mm
+        case is TwoN7000: symbol = KiCadSymbol.twoN7000
         case is Diode1N4148: symbol = KiCadSymbol.diode1N4148
         case is CXO_DIP8: symbol = KiCadSymbol.oscillatorDIP8
         case is WorkbenchClock, is WorkbenchLED, is WorkbenchSwitch, is WorkbenchPower: return nil

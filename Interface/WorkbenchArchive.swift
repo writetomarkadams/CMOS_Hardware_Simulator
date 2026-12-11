@@ -7,7 +7,7 @@ struct WorkbenchArchive: Codable, FileDocument {
         case hcPackage(HCGatePackage)
         case oscillatorDIP8, led3mm, cd4070, cd4071b, cd4078b, cd40106, cd4011, cd4027, cd4081, cd4518
         case unit(MultiUnitChip, package: Int, unit: Int)
-        case timer555, counter, divider, display, displayMAN72A, transistor, diode, led, pullUp, clock
+        case timer555, counter, divider, display, displayMAN72A, transistor, twoN7000, diode, led, pullUp, clock
         case driver(SevenSegmentDriverKind)
         case additionalCounter(CounterChip)
         case analogSwitch(AnalogSwitchKind)
@@ -49,6 +49,7 @@ struct WorkbenchArchive: Codable, FileDocument {
             case is MAN74A: self = .display
             case is MAN72A: self = .displayMAN72A
             case is Transistor: self = .transistor
+            case is TwoN7000: self = .twoN7000
             case is Diode1N4148: self = .diode
             case is LED3mm: self = .led3mm
             case is WorkbenchLED: self = .led
@@ -223,6 +224,7 @@ struct WorkbenchArchive: Codable, FileDocument {
             case .displayMAN72A: component = MAN72A()
             case .driver(let kind): component = SevenSegmentDriver(kind)
             case .transistor: component = Transistor(part.transistorDesignation ?? .defaultDevice)
+            case .twoN7000: component = TwoN7000()
             case .diode: component = Diode1N4148()
             case .led3mm: component = LED3mm()
             case .led: component = WorkbenchLED()

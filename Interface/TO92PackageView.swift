@@ -7,9 +7,14 @@ struct TO92Package {
     let endpoints: [Int: CGPoint]
 
     init?(part: WorkbenchPart) {
-        guard let transistor = part.component as? Transistor,
-              transistor.definition.package == .to92 else { return nil }
-        leads = transistor.definition.leads.map { transistor.pin($0) }
+        switch part.component {
+        case let transistor as Transistor where transistor.definition.package == .to92:
+            leads = transistor.definition.leads.map { transistor.pin($0) }
+        case let mosfet as TwoN7000:
+            leads = [mosfet.source, mosfet.gate, mosfet.drain]
+        default:
+            return nil
+        }
         let grid = WorkbenchWire.gridSpacing
         // Keep the existing offsets from the rotation pivot for saved wire routes.
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
@@ -62,11 +67,11 @@ struct TO92Package {
 struct TO92PackageView: View {
     let package: TO92Package
     let part: WorkbenchPart
-    let transistor: Transistor
+    let markingValue: String
     let bench: Workbench
     let select: () -> Void
     let rotate: (Int) -> Void
-    let editProperties: () -> Void
+    let editProperties: (() -> Void)?
 
     var body: some View {
         let face = package.body
@@ -78,7 +83,7 @@ struct TO92PackageView: View {
                     var marking = context
                     marking.translateBy(x: face.midX, y: face.midY)
                     marking.rotate(by: .degrees(lettering.localTextAngle))
-                    let designation = transistor.designation.rawValue
+                    let designation = markingValue
                     let split = designation.index(designation.startIndex, offsetBy: 2)
                     let lines = [designation[..<split], designation[split...]]
                     for (index, line) in lines.enumerated() {
@@ -108,7 +113,7 @@ struct TO92PackageView: View {
                 .contextMenu {
                     PartRotationCommands(rotate: rotate)
                     ComponentLabelMenu(part: part, bench: bench)
-                    Button("Properties…", action: editProperties)
+                    if let editProperties { Button("Properties…", action: editProperties) }
                     Button("Remove Part", role: .destructive) { bench.removePart(part.id) }
                 }
                 .position(x: face.midX, y: face.midY)

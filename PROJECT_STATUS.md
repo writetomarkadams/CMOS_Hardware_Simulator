@@ -76,6 +76,28 @@ WB.4 build verification preserved all **39 circuit archives**. During the accept
 - Ambiguous passive paths, resistor chains, conditional drivers, SPDT alternatives, switched-island analysis, generalized potential contention and incomplete electrical terminal classification limit coverage. See [WB.6 completion](docs/history/PHASE_HISTORY.md#phase-wb6--electrical-rule-checker).
 - The protected `261209_rotary_clock_1Hz_GM.chipsim` matched SHA-256 `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54` and produced zero ERC diagnostics in the final focused check. All 39 inventoried archives matched their checkpoint-entry hashes.
 
+### WB.13 — onsemi 2N7000 enhancement-mode MOSFET
+
+The through-hole onsemi **2N7000**, straight-lead TO-92 Case 135AN, uses **1 source, 2 gate, 3 drain** from left to right with the marked flat face forward and leads down. Its intrinsic diode has its anode at source and cathode at drain. The native schematic and approved face-on TO-92 render use identical electrical terminals. KiCad's `Transistor_FET:2N7000` with `Package_TO_SOT_THT:TO-92_Inline` uses the same mapping. The importer also accepts the symbol when no footprint is specified. [onsemi NDS7002A/D, Rev. 11, March 2025, pp. 1–3, 7 and Case 135AN drawing](https://www.onsemi.com/pdf/datasheet/nds7002a-d.pdf)
+
+At 25 °C the 2N7000 gate threshold is 0.8–3.0 V (2.1 V typical) at 1 mA with VDS = VGS. For on-state design, the same datasheet specifies 1.8 Ω typical / 5.3 Ω maximum at VGS = 4.5 V and ID = 75 mA, and 1.2 Ω typical / 5 Ω maximum at 10 V and 500 mA under the specified pulse test. Absolute ratings include 60 V VDS, ±20 V continuous VGS (±40 V non-repetitive, under 50 ms), 200 mA continuous ID and 500 mA pulsed ID. These limits are reference data only. [onsemi electrical characteristics and maximum ratings](https://www.onsemi.com/pdf/datasheet/nds7002a-d.pdf#page=2)
+
+**Model.** The existing bounded 0–5 V DC solver stamps a bidirectional channel controlled by VGS = VG − VS and a one-way source-to-drain diode. The gate draws no DC current. The switch uses a 5.3 Ω on-resistance at VGS ≥ 4.5 V, borrowed from the 75 mA pulse specification as a fixed low-voltage approximation. The off region, VGS ≤ 0.8 V, uses a 1 GΩ numerical path so the drain behind a series LED has a determinate DC solution. The nominal diode approximation uses a 0.65 V knee and 10 Ω slope. Those two diode values and the off resistance are model choices without a 2N7000 datasheet fit. The solver rejects intermediate bias before publishing an operating point. Source and gate require an ideal or resistive bias path, so a floating or contended gate never acquires a made-up control voltage. The fallback recognises only clear 0/5 V gate/source states, with an unknown drain drive for unresolved control and no diode current. A closed mechanical contact is outside the DC solver's supported topology. The demo uses the Workbench Logic Input switch, which supplies an ideal 0 or 5 V gate drive.
+
+The model omits gate charge and capacitance, switching delay, partial-enhancement curves, reverse recovery, avalanche, leakage fitting, temperature and current or thermal limits. The LED demonstration is a model-level test under Explicit Power. With 5 V, 330 Ω, the red LED's 1.8 V knee and 20 Ω slope, and a 5.3 Ω channel, it predicts approximately 9.0 mA and 47.7 mV at the drain when on. The test checks the calculated drain voltage to 1 µV and verifies that the indicator extinguishes at LOW. Hardware accuracy outside the reported datasheet conditions has not been characterised.
+
+Native ARM64 Debug verification passed 46 focused tests across eight suites, including the disposable demo export. The owner accepted WB.13 after 9/9 manual checks passed.
+
+### WB.14 — CXO-DIP8 physical package
+
+Physical DIP uses a 120 × 120 point metal can with a raised brushed lid. Its side is 61% of the rendered CD4060 body's 196-point length and 1.2 times its 100-point width. The length ratio from the owner's breadboard photograph governs the square proportions. Four corner terminals sit 20 points inside the outline. The lid prints the configured frequency and keeps the imprint, pin markings and designation upright through all four rotations. The existing kHz/MHz editor remains in place. Sub-kHz frequencies appear in Hz on the lid.
+
+The schematic drawing and rotation pivot are retained for native and KiCad-imported parts. Wires, pin net labels and pin probes use the same terminal identities, with physical coordinates derived from the new corner positions. Fixed wire waypoints and junctions stay at their saved coordinates. Existing routes can therefore take a different path near the can. The saved archive schema and oscillator electrical code are unchanged.
+
+Native ARM64 Debug passed 20 focused tests, including the demonstration export. Light and Dark were rendered at matching scale. The owner accepted WB.14 after 16/16 manual checks passed. Visual compatibility of the existing crystal-driven clock remains open. Inspect its wire approaches, net labels and oscilloscope probe placement around the repositioned terminals in Physical DIP.
+
+All 41 inventoried circuit files matched their checkpoint checksums. `261209_rotary_clock_1Hz_GM.chipsim` matched SHA-256 `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54`.
+
 ### Workbench roadmap
 
 - **Next project** — ChipSim User Manual.

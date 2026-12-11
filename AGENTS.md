@@ -103,6 +103,8 @@ This is a limited ideal 5 V RC model, not a general analog solver. Reject unsupp
 
 CXO_DIP8 models a generic 5 V half-size DIP oscillator with EN on pin 1, GND on pin 4, OUT on pin 5, and VCC on pin 8. EN HIGH or open allows oscillation. EN LOW makes OUT high impedance. Explicit Power requires actual supply rails. Preserve the ideal half-period edge scheduling and editable kHz/MHz settings through archives, Undo/Redo and duplication. The scheduler may run below wall-clock speed at high edge rates.
 
+In Physical DIP, preserve the square metal can, inset top-view terminal order (1 EN upper left, 4 GND lower left, 5 OUT lower right, 8 VCC upper right), and separate pin-one mark. Read lid lettering from the configured Workbench frequency and keep both text controls independent. Existing attachment identities and the schematic pivot are stable across appearances.
+
 ### Capacitors
 
 | Component | Description |
@@ -180,6 +182,10 @@ Display segments must respond to their electrical connections, not automatically
 ### Transistors
 
 The Transistor component defaults to onsemi 2N3904. The BC547B designation uses the onsemi BC547BG and reverses collector and emitter pin numbers relative to 2N3904. Preserve designation, pin numbers, rotation, KiCad symbol mapping and archive defaults. Both use ideal digital switching and limited grounded-emitter DC approximations. The onsemi 2N3906 uses E–B–C in the same TO-92 renderer, an inward schematic emitter arrow, and an ideal active-LOW high-side switch with a HIGH emitter. Keep its collector out of the discrete DC solve. See PROJECT_STATUS.md for eligibility, parameter provenance and known discrepancies.
+
+### Enhancement-mode MOSFETs
+
+The onsemi 2N7000 uses the straight-lead TO-92 Case 135AN. With the marked flat face forward and leads down, the pins are 1 source, 2 gate and 3 drain. Preserve those identities in the shared TO-92 artwork, the native schematic, KiCad `Transistor_FET:2N7000` / `Package_TO_SOT_THT:TO-92_Inline`, and Workbench archives. The gate is high impedance and the DC model uses source-referenced gate drive. The body diode conducts from source to drain. See PROJECT_STATUS.md for the supported DC topologies and model limits.
 
 ### Mechanical switches
 

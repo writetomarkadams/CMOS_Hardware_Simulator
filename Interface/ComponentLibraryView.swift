@@ -38,7 +38,7 @@ struct ComponentLibraryView: View {
         case analogSwitch(AnalogSwitchKind)
         case capacitor(CapacitorKind)
         case pinHeader(PinHeaderKind)
-        case cd4011, cd40106, cd4027, cd4070, cd4071b, cd4078b, cd4081, hc08, cd4518, timer555, counter, rippleCounter, transistor, resistor, diode, logicSwitch, logicInput, clock, oscillatorDIP8, led, led3mm, mechanicalSwitch, rotaryEncoder, oscilloscope
+        case cd4011, cd40106, cd4027, cd4070, cd4071b, cd4078b, cd4081, hc08, cd4518, timer555, counter, rippleCounter, transistor, twoN7000, resistor, diode, logicSwitch, logicInput, clock, oscillatorDIP8, led, led3mm, mechanicalSwitch, rotaryEncoder, oscilloscope
 
         var id: Self { self }
 
@@ -66,6 +66,7 @@ struct ComponentLibraryView: View {
             case .commonAnodeDisplay: "MAN72A"
             case .rippleCounter: "CD4060"
             case .transistor: "Transistor"
+            case .twoN7000: TwoN7000.partNumber
             case .capacitor(let kind): kind.rawValue
             case .pinHeader(let kind): kind.name
             case .resistor: "R_Small"
@@ -107,6 +108,7 @@ struct ComponentLibraryView: View {
             case .sevenSegmentDisplay: "Single Digit LED Display · Common Cathode"
             case .commonAnodeDisplay: "Single Digit LED Display · Common Anode"
             case .rippleCounter: "14-stage Binary Counter"
+            case .twoN7000: "TO-92 · N-channel enhancement MOSFET"
             case .transistor: "TO-92 · Default \(TransistorDesignation.defaultDevice.rawValue)"
             case .capacitor(let kind): "Capacitor · \(kind.unit) · NE555 RC timing"
             case .pinHeader(let kind): "Vertical · 2.54 mm · \(kind.footprint)"
@@ -129,7 +131,7 @@ struct ComponentLibraryView: View {
         var icon: String {
             switch self {
             case .hcPackage, .chip, .chipPower, .cd4011, .cd40106, .cd4027, .cd4070, .cd4071b, .cd4078b, .cd4081, .hc08, .cd4518, .timer555, .counter, .rippleCounter, .displayDriver, .additionalCounter, .analogSwitch: "cpu"
-            case .transistor: "circle.branch"
+            case .transistor, .twoN7000: "circle.branch"
             case .pinHeader: "circle.grid.2x2"
             case .capacitor, .resistor, .diode: "point.topleft.down.to.point.bottomright.curvepath"
             case .power(.fiveVolts): "arrow.up"
@@ -174,7 +176,7 @@ struct ComponentLibraryView: View {
             let kinds = MultiUnitChip.allCases.filter(\.is74HC)
             entries = chipEntries(kinds) + [.hc08] + kinds.compactMap { $0.hcPackage.map(Entry.hcPackage) }
         case .ls: entries = CounterChip.allCases.filter(\.isTTL).map(Entry.additionalCounter)
-        case .discrete: entries = [.transistor, .diode, .led3mm]
+        case .discrete: entries = [.transistor, .twoN7000, .diode, .led3mm]
         case .passives: entries = [.resistor, .capacitor(.polarized), .capacitor(.small)]
         case .switches: entries = [.mechanicalSwitch, .rotaryEncoder, .logicSwitch]
         case .displays: entries = [.led, .sevenSegmentDisplay, .commonAnodeDisplay]
@@ -312,6 +314,8 @@ struct ComponentLibraryView: View {
             bench.add("MAN74A", component: MAN74A())
         case .commonAnodeDisplay:
             bench.add("MAN72A", component: MAN72A())
+        case .twoN7000:
+            bench.add(TwoN7000.partNumber, component: TwoN7000())
         case .transistor:
             bench.add("Transistor", component: Transistor())
         case .capacitor(let kind):

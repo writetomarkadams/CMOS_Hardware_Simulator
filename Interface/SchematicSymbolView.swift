@@ -180,8 +180,9 @@ struct SchematicSymbolView: View {
                     center: bodyCenter, axis: CGPoint(x: 1, y: 0), bodyHalfThickness: halfThickness * scale,
                     turns: bench.rotations[partID, default: 0]
                 ))
-            } else if let transistor = part.component as? Transistor {
-                ComponentLettering(part: part, value: transistor.designation.rawValue,
+            } else if (part.component is Transistor || part.component is TwoN7000),
+                      let value = part.componentLetteringValue {
+                ComponentLettering(part: part, value: value,
                                    layout: ComponentLetteringLayout(
                     bounds: geometry.artworkBounds(of: symbol), axis: CGPoint(x: 1, y: 0),
                     turns: bench.rotations[partID, default: 0]

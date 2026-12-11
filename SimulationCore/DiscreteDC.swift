@@ -1,10 +1,10 @@
 import Foundation
 
 /// A bounded DC operating-point model for resistor/diode/grounded-emitter
-/// transistor networks. The digital engine still handles clocks and gates.
+/// BJT and MOSFET networks. The digital engine still handles clocks and gates.
 struct DiscreteDC {
     private struct Device {
-        enum Kind { case resistor(Double), diode, led, transistor(TransistorDefinition.NPNParameters) }
+        enum Kind { case resistor(Double), diode, led, transistor(TransistorDefinition.NPNParameters), mosfet }
         let component: any LogicComponent
         let kind: Kind
         let nodes: [Int]
@@ -14,7 +14,7 @@ struct DiscreteDC {
                       excludedTerminals: Set<ObjectIdentifier> = []) -> Set<ObjectIdentifier> {
         let hasLED = components.contains { $0 is LED3mm }
         let hasLegacyNetwork = components.contains { $0 is Transistor } && components.contains { $0 is Diode1N4148 }
-        guard hasLED || hasLegacyNetwork else { return [] }
+        guard hasLED || hasLegacyNetwork || components.contains(where: { $0 is TwoN7000 }) else { return [] }
         var byPin: [ObjectIdentifier: Int] = [:]
         for (index, net) in nets.enumerated() {
             for pin in net.pins { byPin[ObjectIdentifier(pin)] = index }
@@ -36,6 +36,9 @@ struct DiscreteDC {
                     kind = .transistor(parameters)
                     pins = [transistor.pin(.emitter), transistor.pin(.base), transistor.pin(.collector)]
                 }
+            } else if let mosfet = component as? TwoN7000 {
+                kind = .mosfet
+                pins = [mosfet.source, mosfet.gate, mosfet.drain]
             } else {
                 switch component {
                 case let resistor as Resistor where !resistor.isTimingElement:
@@ -71,7 +74,8 @@ struct DiscreteDC {
             let hasLED = devices.contains { if case .led = $0.kind { true } else { false } }
             let hasLegacyNetwork = devices.contains { if case .diode = $0.kind { true } else { false } } &&
                 devices.contains { if case .transistor = $0.kind { true } else { false } }
-            guard hasLED || hasLegacyNetwork, let voltages = solve(devices, nets: nets) else { continue }
+            let hasMOSFET = devices.contains { if case .mosfet = $0.kind { true } else { false } }
+            guard hasLED || hasLegacyNetwork || hasMOSFET, let voltages = solve(devices, nets: nets) else { continue }
             for device in devices {
                 modeled.insert(ObjectIdentifier(device.component))
                 for pin in device.component.pins.values { pin.drive(.highImpedance) }
@@ -109,6 +113,27 @@ struct DiscreteDC {
             }
             if anchored.count == count { break }
         }
+        let mosfets = devices.filter { if case .mosfet = $0.kind { true } else { false } }
+        // A floating gate or source has no defined operating point in this static model.
+        guard mosfets.allSatisfy({ anchored.contains($0.nodes[0]) && anchored.contains($0.nodes[1]) }) else {
+            return nil
+        }
+        // The MOSFET's numerical off resistance anchors its drain. The series LED
+        // may also carry a tiny off-state current, anchoring its other terminal.
+        anchored.formUnion(mosfets.map { $0.nodes[2] })
+        if !mosfets.isEmpty {
+            for _ in ids {
+                let count = anchored.count
+                for device in devices {
+                    switch device.kind {
+                    case .led, .resistor:
+                        if !anchored.isDisjoint(with: device.nodes) { anchored.formUnion(device.nodes) }
+                    default: break
+                    }
+                }
+                if anchored.count == count { break }
+            }
+        }
         guard anchored.isSuperset(of: ids) else { return nil }
         let unknown = ids.filter { known[$0] == nil }
         let row = Dictionary(uniqueKeysWithValues: unknown.enumerated().map { ($1, $0) })
@@ -132,6 +157,13 @@ struct DiscreteDC {
                 case .led:
                     let milliamps = max(0, (voltage(b) - voltage(a) - LED3mm.forwardVoltage) / LED3mm.dynamicResistanceKilohms)
                     current(milliamps, from: b, to: a)
+                case .mosfet:
+                    let drain = device.nodes[2]
+                    let drainToSource = voltage(drain) - voltage(a)
+                    let gateToSource = voltage(b) - voltage(a)
+                    current(drainToSource * TwoN7000.channelConductance(gateToSource: gateToSource), from: drain, to: a)
+                    let bodyCurrent = max(0, (-drainToSource - TwoN7000.diodeKnee) / TwoN7000.diodeResistanceKilohms)
+                    current(bodyCurrent, from: a, to: drain)
                 case .transistor(let parameters):
                     let collector = device.nodes[2]
                     let baseCurrent = max(0, (voltage(b) - voltage(a) - parameters.baseKnee) / parameters.baseResistanceKilohms)
@@ -147,12 +179,19 @@ struct DiscreteDC {
             return balance
         }
 
-        var values = Array(repeating: 2.5, count: unknown.count)
+        // Start MOSFET regions at zero bias on unknown nodes. Starting a
+        // pulled-down gate midway between the rails can put the first Newton
+        // step in the steep interpolation band.
+        var values = Array(repeating: mosfets.isEmpty ? 2.5 : 0, count: unknown.count)
         for _ in 0..<40 {
             let balance = residual(values)
             let error = balance.map(abs).max() ?? 0
             if error < 1e-7 {
                 for (index, node) in unknown.enumerated() { known[node] = values[index] }
+                guard mosfets.allSatisfy({ device in
+                    let gateToSource = known[device.nodes[1]]! - known[device.nodes[0]]!
+                    return gateToSource <= TwoN7000.offGateVoltage || gateToSource >= TwoN7000.onGateVoltage
+                }) else { return nil }
                 return known
             }
             var jacobian = Array(repeating: Array(repeating: 0.0, count: unknown.count), count: unknown.count)

@@ -1266,7 +1266,9 @@ struct WorkbenchView: View {
                     // Wires paint above the package and terminate on the visible leads.
                     if bench.componentAppearance == .physicalDIP {
                         for part in bench.parts {
-                            guard let package = TO92Package(part: part) else { continue }
+                            let transistor = TO92Package(part: part)
+                            let oscillator = part.component is CXO_DIP8 ? CXOPhysicalPackage() : nil
+                            guard let size = transistor?.size ?? oscillator?.size else { continue }
                             let turns = bench.rotations[part.id, default: 0]
                             let geometry = SchematicPartGeometry(part: part, turns: turns, appearance: .physicalDIP)
                             let origin = geometry.canvasOrigin(at: displayedPosition(of: part.id),
@@ -1274,8 +1276,9 @@ struct WorkbenchView: View {
                             var housingContext = context
                             housingContext.translateBy(x: origin.x, y: origin.y)
                             housingContext.rotate(by: .degrees(Double(turns * 90)))
-                            housingContext.translateBy(x: -package.size.width / 2, y: -package.size.height / 2)
-                            package.drawArtwork(in: housingContext, isSelected: selectedParts.contains(part.id)) { pin in
+                            housingContext.translateBy(x: -size.width / 2, y: -size.height / 2)
+                            oscillator?.drawHousing(in: housingContext, isSelected: selectedParts.contains(part.id))
+                            transistor?.drawArtwork(in: housingContext, isSelected: selectedParts.contains(part.id)) { pin in
                                 let terminal = WorkbenchTerminal(partID: part.id, pinNumber: pin)
                                 return bench.showsOpenPinMarker(terminal,
                                     explicitNoConnect: part.importedSymbol?.noConnectPins.contains(pin) == true)
@@ -1617,7 +1620,9 @@ struct WorkbenchView: View {
                                           appearance: bench.componentAppearance,
                                           turns: bench.rotations[$0.id, default: 0])
                 } ?? .junction
-                let geometry = NetLabelGeometry(direction: direction, row: rows[label.id, default: 0])
+                let inset = bench.componentAppearance == .physicalDIP && parts[terminal.partID]?.component is CXO_DIP8
+                    ? CXOPhysicalPackage.terminalInset : 0
+                let geometry = NetLabelGeometry(direction: direction, row: rows[label.id, default: 0], terminalInset: inset)
 
                 Color.clear
                     .frame(width: 1, height: 1)
@@ -1962,7 +1967,15 @@ struct WorkbenchView: View {
 
     @ViewBuilder
     private func partCard(_ part: WorkbenchPart, geometry: SchematicPartGeometry) -> some View {
-        if let package = geometry.ledPackage {
+        if let package = geometry.cxoPackage, let source = part.component as? CXO_DIP8 {
+            CXOPhysicalView(package: package, part: part, source: source, bench: bench,
+                            select: { selectPart(part.id) }, rotate: rotationAction(for: part.id),
+                            editFrequency: { editingOscillator = part })
+                .accessibilityAddTraits(selectedParts.contains(part.id) ? .isSelected : [])
+                .transformAnchorPreference(key: CanvasBounds.self, value: .bounds) { bounds, anchor in
+                    bounds[.part(part.id)] = anchor
+                }
+        } else if let package = geometry.ledPackage {
             LEDPhysicalView(package: package, part: part, bench: bench,
                             isSelected: selectedParts.contains(part.id),
                             select: { selectPart(part.id) }, rotate: rotationAction(for: part.id))
@@ -1970,10 +1983,11 @@ struct WorkbenchView: View {
                 .transformAnchorPreference(key: CanvasBounds.self, value: .bounds) { bounds, anchor in
                     bounds[.part(part.id)] = anchor
                 }
-        } else if let package = geometry.to92Package, let transistor = part.component as? Transistor {
-            TO92PackageView(package: package, part: part, transistor: transistor, bench: bench,
+        } else if let package = geometry.to92Package, let value = part.componentLetteringValue {
+            TO92PackageView(package: package, part: part, markingValue: value, bench: bench,
                             select: { selectPart(part.id) },
-                            rotate: rotationAction(for: part.id), editProperties: { editingTransistor = part })
+                            rotate: rotationAction(for: part.id),
+                            editProperties: part.component is Transistor ? { editingTransistor = part } : nil)
                 .accessibilityAddTraits(selectedParts.contains(part.id) ? .isSelected : [])
                 .transformAnchorPreference(key: CanvasBounds.self, value: .bounds) { bounds, anchor in
                     bounds[.part(part.id)] = anchor

@@ -4166,3 +4166,20 @@ A fresh focused run on a disposable copy of the protected `261209_rotary_clock_1
 Earlier observations showed that the separate working archive `261209_rotary_clock_1Hz.chipsim` changed between the WB.6D.1 investigation and later checks. An interim comparison showed an added 10 kΩ resistor and wire changes. Its checkpoint-entry SHA-256 is `ffcf9e407d525dd0f737351f3a3f4689d4d521e5551a9ae341f7e27d6c08a940`. The source of the archive changes was not verified. They were separate from the ERC implementation.
 
 The ChipSim User Manual is the next planned project. WB.5's full 22-item manual checklist still awaits formal confirmation.
+
+
+## Phase WB.13 — 2N7000 enhancement-mode MOSFET
+
+The owner accepted WB.13 after 46 focused automated tests on native ARM64 Debug and 9/9 manual checks. ChipSim adds the onsemi 2N7000 as a separate component using the face-on TO-92 artwork, an N-channel schematic symbol and KiCad mapping for `Transistor_FET:2N7000` with `TO-92_Inline`. The front view has source on pin 1, gate on pin 2 and drain on pin 3. The disposable low-side circuit verified that an ideal 0/5 V gate control switches a red LED through a 330 Ω load resistor with a 10 kΩ gate pull-down. [onsemi datasheet NDS7002A/D, Rev. 11](https://www.onsemi.com/pdf/datasheet/nds7002a-d.pdf)
+
+The limited 0–5 V DC solver uses a high-impedance gate, source-referenced drive, a fixed 5.3 Ω channel at VGS ≥ 4.5 V, and an approximate intrinsic diode from source to drain. Unresolved gate or intermediate bias yields no DC operating point. The digital fallback omits the diode. The model omits gate charge, transient effects, leakage fitting, breakdown and thermal or current limits. Mechanical contacts are outside the supported DC topology.
+
+## Phase WB.14 — CXO-DIP8 Physical DIP package
+
+The owner accepted WB.14 after 20 focused automated tests on native ARM64 Debug and 16/16 manual checks. Matching-scale Light and Dark renders showed the brushed-metal lid and live frequency imprint. The 120-point square body is 61% of the rendered CD4060 length and 1.2 times its width. The top-view terminals are inset 20 points, with 1 EN upper left, 4 GND lower left, 5 OUT lower right and 8 VCC upper right. The pin-one dot and terminal legends remain visible independently of designation and value settings. Text stays upright through rotation.
+
+The schematic, oscillator behaviour, and attachment identities were retained. Wires, pin labels and pin probes follow the repositioned terminals while saved bends and junctions keep their coordinates. Visual compatibility of the existing crystal-driven clock in Physical DIP remains open, including wire approaches, labels and probe placement near the can.
+
+### Archive integrity
+
+All 41 inventoried circuit files matched their checkpoint-entry checksums. The Golden Master `261209_rotary_clock_1Hz_GM.chipsim` matched SHA-256 `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54`.

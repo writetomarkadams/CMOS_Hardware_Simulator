@@ -34,7 +34,13 @@ struct ImportedSymbolView: View {
 
     private var resistor: Resistor? { part.component as? Resistor }
     private var capacitor: Capacitor? { part.component as? Capacitor }
-    private var transistor: Transistor? { part.component as? Transistor }
+    private var transistorTerminals: (lower: Int, upper: Int)? {
+        switch part.component {
+        case let transistor as Transistor: (transistor.pin(.emitter).number, transistor.pin(.collector).number)
+        case let mosfet as TwoN7000: (mosfet.source.number, mosfet.drain.number)
+        default: nil
+        }
+    }
     private var led: Bool { part.component is LED3mm }
 
     private var value: String {
@@ -43,7 +49,7 @@ struct ImportedSymbolView: View {
         }
         if let capacitor { return CapacitorLettering.value(for: capacitor) }
         if led { return "LED" }
-        if let transistor { return transistor.designation.rawValue }
+        if transistorTerminals != nil, let value = part.componentLetteringValue { return value }
         if part.component is Diode1N4148 { return "1N4148" }
         return drawing.value
     }
@@ -73,7 +79,7 @@ struct ImportedSymbolView: View {
         let artwork = AxialArtwork(part: part, appearance: bench.componentAppearance)
         let componentPins = axialPins
         let axialPins = artwork == nil ? nil : componentPins
-        let letteringValue = (transistor != nil || componentPins != nil) ? part.componentLetteringValue : nil
+        let letteringValue = (transistorTerminals != nil || componentPins != nil) ? part.componentLetteringValue : nil
         ZStack(alignment: .topLeading) {
             Canvas { context, _ in
                 if let artwork, let axialPins {
@@ -203,12 +209,12 @@ struct ImportedSymbolView: View {
                 }
                 .position(x: target.midX, y: target.midY)
 
-            if let letteringValue, let transistor {
+            if let letteringValue, let transistorTerminals {
                 let visibleBounds = drawing.pins.filter { part.pins[$0.id] != nil }.reduce(target) { bounds, pin in
                     bounds.union(CGRect(origin: endpoint(pin), size: .zero)).union(CGRect(origin: point(pin.end), size: .zero))
                 }
-                let emitter = drawing.pins.first { $0.id == transistor.pin(.emitter).number }.map(endpoint)
-                let collector = drawing.pins.first { $0.id == transistor.pin(.collector).number }.map(endpoint)
+                let emitter = drawing.pins.first { $0.id == transistorTerminals.lower }.map(endpoint)
+                let collector = drawing.pins.first { $0.id == transistorTerminals.upper }.map(endpoint)
                 let axis = CGPoint(x: (emitter?.y ?? 1) - (collector?.y ?? 0),
                                    y: (collector?.x ?? 0) - (emitter?.x ?? 0))
                 ComponentLettering(part: part, value: letteringValue,

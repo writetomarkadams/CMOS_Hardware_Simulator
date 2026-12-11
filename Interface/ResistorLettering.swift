@@ -85,6 +85,7 @@ extension WorkbenchPart {
         case let capacitor as Capacitor: CapacitorLettering.value(for: capacitor)
         case is LED3mm: "LED"
         case is Diode1N4148: "1N4148"
+        case is TwoN7000: TwoN7000.partNumber
         case let transistor as Transistor: transistor.designation.rawValue
         default: nil
         }
@@ -100,6 +101,13 @@ struct ComponentLetteringLayout {
         let halfThickness = (abs(axis.x) >= abs(axis.y) ? bounds.height : bounds.width) / 2
         self.init(center: CGPoint(x: bounds.midX, y: bounds.midY), axis: axis,
                   bodyHalfThickness: halfThickness, turns: turns)
+    }
+
+    init(uprightIn bounds: CGRect, turns: Int) {
+        let offset = CGPoint(x: 0, y: bounds.height / 2 + 9).schematicRotated(-turns)
+        designation = CGPoint(x: bounds.midX - offset.x, y: bounds.midY - offset.y)
+        value = CGPoint(x: bounds.midX + offset.x, y: bounds.midY + offset.y)
+        localTextAngle = -Double(turns * 90)
     }
 
     init(center: CGPoint, axis: CGPoint, bodyHalfThickness: CGFloat, turns: Int) {

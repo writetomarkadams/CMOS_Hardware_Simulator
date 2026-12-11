@@ -130,6 +130,36 @@ struct KiCadSymbol {
         ]
     )
 
+    static let twoN7000: Self = {
+        func line(_ points: (CGFloat, CGFloat)...) -> [CGPoint] {
+            points.map { CGPoint(x: $0.0, y: $0.1) }
+        }
+        // Broken channel, insulated gate, source-tied body, and diode from S to D.
+        return Self(body: CGRect(x: -2.10, y: -3.35, width: 6.7, height: 6.7), isCircular: true,
+                    markings: [
+                        line((-2.54, 0), (0.25, 0)),
+                        line((0.25, -1.9), (0.25, 1.9)),
+                        line((0.76, -2.29), (0.76, -1.27)),
+                        line((0.76, -0.51), (0.76, 0.51)),
+                        line((0.76, 1.27), (0.76, 2.29)),
+                        line((0.76, -1.78), (2.54, -1.78), (2.54, -2.54)),
+                        line((0.76, 1.78), (2.54, 1.78), (2.54, 2.54)),
+                        line((2.54, 1.78), (2.54, 0), (0.76, 0)),
+                        line((1.94, -0.38), (1.02, 0), (1.94, 0.38)),
+                        line((2.54, -1.78), (3.45, -1.78), (3.45, 1.78), (2.54, 1.78)),
+                        line((2.99, -0.42), (3.91, -0.42)),
+                        line((2.99, 0.45), (3.91, 0.45), (3.45, -0.42), (2.99, 0.45))
+                    ],
+                    terminals: [
+                        Terminal(id: 1, name: "S", style: "line", position: CGPoint(x: 2.54, y: 5.08),
+                                 inward: CGVector(dx: 0, dy: -1), length: 2.54),
+                        Terminal(id: 2, name: "G", style: "line", position: CGPoint(x: -5.08, y: 0),
+                                 inward: CGVector(dx: 1, dy: 0), length: 2.54),
+                        Terminal(id: 3, name: "D", style: "line", position: CGPoint(x: 2.54, y: -5.08),
+                                 inward: CGVector(dx: 0, dy: 1), length: 2.54)
+                    ])
+    }()
+
     static let diode1N4148: Self = {
         if let elements = deviceElements("1N4148", library: "Diode"),
            let symbol = diodeSymbol(elements) {
@@ -209,10 +239,10 @@ struct KiCadSymbol {
         }
     )
 
-    private init(body: CGRect, gateOutline: GateOutline? = nil, polygon: [CGPoint] = [], markings: [[CGPoint]] = [], terminals: [Terminal]) {
+    private init(body: CGRect, isCircular: Bool = false, gateOutline: GateOutline? = nil, polygon: [CGPoint] = [], markings: [[CGPoint]] = [], terminals: [Terminal]) {
         self.body = body
         self.terminals = terminals
-        isCircular = false
+        self.isCircular = isCircular
         self.gateOutline = gateOutline
         self.polygon = polygon
         self.markings = markings

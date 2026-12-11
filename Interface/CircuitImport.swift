@@ -291,6 +291,8 @@ struct CircuitImportPreview {
             return Model(name: "MAN72A", noConnectPins: ["4", "5", "9", "12"]) { MAN72A() }
         case ("Display_Character", "MAN74A"):
             return Model(name: "MAN74A", noConnectPins: ["3", "5", "10", "11"]) { MAN74A() }
+        case ("Transistor_FET", "2N7000") where part.footprint == nil || part.footprint == TwoN7000.footprint:
+            return Model(name: TwoN7000.partNumber) { TwoN7000() }
         case ("Transistor_BJT", "2N3906"): return Model(name: "2N3906") { Transistor(.twoN3906) }
         case ("Transistor_BJT", "2N3904"): return Model(name: "2N3904") { Transistor(.twoN3904) }
         case ("Transistor_BJT", "BC547"), ("Transistor_BJT", "BC547B"):

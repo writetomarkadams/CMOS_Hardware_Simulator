@@ -179,7 +179,7 @@ struct WorkbenchPart: Identifiable {
         if component is Resistor { return "R\(id)" }
         if component is Diode1N4148 || component is LED3mm { return "D\(id)" }
         if component is any MomentaryMechanicalContact { return "SW\(id)" }
-        if component is Transistor { return "Q\(id)" }
+        if component is Transistor || component is TwoN7000 { return "Q\(id)" }
         return nil
     }
 
@@ -924,7 +924,9 @@ final class Workbench {
     }
 
     func setComponentLabelVisibility(_ visibility: ComponentLabelVisibility, for id: Int) {
-        guard let index = parts.firstIndex(where: { $0.id == id && $0.componentLetteringValue != nil }),
+        guard let index = parts.firstIndex(where: {
+            $0.id == id && ($0.componentLetteringValue != nil || $0.component is CXO_DIP8)
+        }),
               parts[index].labelVisibility != visibility else { return }
         recordEdit(presentationOnly: true)
         parts[index].labelVisibility = visibility
@@ -1039,7 +1041,7 @@ final class Workbench {
               let part = parts.first(where: { $0.id == id }),
               part.component is Resistor || part.component is Capacitor
                 || part.component is Diode1N4148 || part.component is LED3mm
-                || part.component is Transistor else { return movement }
+                || part.component is Transistor || part.component is TwoN7000 else { return movement }
 
         let occupied = Set(wires.flatMap { [$0.first, $0.second] })
         let sources = part.pins.keys.sorted().map { WorkbenchTerminal(partID: id, pinNumber: $0) }

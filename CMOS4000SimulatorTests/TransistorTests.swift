@@ -29,7 +29,8 @@ struct TransistorTests {
             #expect(pivot == schematic.canvasOrigin(at: position, imported: false))
             for number in 1...3 {
                 let lead = try #require(package.endpoints[number])
-                #expect(package.body.insetBy(dx: 4, dy: 4).contains(lead))
+                #expect(package.body.contains(package.leadStart(for: lead)))
+                #expect(lead.y > package.body.maxY)
                 let offset = CGPoint(x: CGFloat(number - 2) * 20, y: 30).schematicRotated(turns)
                 let location = try #require(physical.location(of: number, at: position, turns: turns, imported: false))
                 #expect(location == CGPoint(x: pivot.x + offset.x, y: pivot.y + offset.y))
