@@ -1,13 +1,16 @@
-# CMOS Hardware Simulator — Project Status
+# ChipSim — Project Status
 
-**Project:** CMOS Hardware Simulator  
+**Project:** ChipSim\
 **Platform:** macOS / SwiftUI / Xcode  
 **Repository:** https://github.com/writetomarkadams/CMOS_Hardware_Simulator  
 **Branch:** main  
 **Last updated:** 10 December 2026\
 **Project root:** /Users/mark.adams/Documents/GitHub/CMOS_Hardware_Simulator
 
-Use this project root for all development. Leave the previous project location untouched.
+This is the current primary WORK checkout. RN.3 uses the isolated
+`rn3/chipsim-naming` worktree from checkpoint `4f62e86`. The GitHub
+repository and primary WORK checkout rename are planned for RN.5. Migration
+of the HOME checkout is planned for RN.6.
 
 ## 1. Project Overview
 
@@ -15,7 +18,44 @@ A macOS application for building and simulating electronic circuits, with an ini
 
 The application opens directly into the Circuit Workbench. Users can place components, wire individual physical pins, configure sources and indicators, and run digital simulations. The longer-term target is a complete CMOS 12/24-hour clock.
 
-The macOS app includes an AppIcon asset in Debug and Release. The built app keeps the bundle name CMOS4000Simulator.
+The RN.3 Xcode project produces `ChipSim.app` with the `ChipSim` executable
+and Swift module, and the hosted `ChipSimTests.xctest` test bundle. The app
+and test bundle IDs, UserDefaults domain, document type and artwork remain
+stable.
+
+### RN.4 — Migration verification
+
+Fourteen focused hosted tests passed in native ARM64 Debug. A disposable
+Golden Master verified 1 Hz seconds, minute carry, RUN/SET, bidirectional
+encoder adjustment, 12-hour and 24-hour rollover, scope acquisition and a
+clean circuit check. The native Save As copy preserved the circuit JSON.
+A separate RN.4 checkout compiled all 14 adapted pending files.
+
+Finder still lists a legacy build as the default for .chipsim on WORK.
+The exact ChipSim bundle accepted an explicitly targeted document open.
+The owner accepted RN.4 functional verification. Default Finder routing
+remains an RN.5 check.
+
+### RN.4B — Document icon encoding
+
+The existing document artwork was repackaged with Apple's iconutil. Native
+extraction now renders both 16- and 32-pixel 1× representations correctly.
+All ten sizes preserve dimensions and alpha, with identical opaque colours.
+The ARM64 Debug app contains the replacement resource and retains its
+original document icon declarations, bundle identity and application icon.
+
+NSWorkspace and Finder Get Info still show the old small icon with the
+legacy registered default. The corrected app opens the disposable circuit
+when explicitly targeted. RN.5 owns the registration follow-up and the
+final Finder icon check against the canonical app.
+
+### RN.5 — Migration checkpoint
+
+The approved Xcode naming changes and corrected document icon are included
+in this checkpoint. The original WORK checkout and the RN.2 recovery backup
+retain all pending work. The GitHub repository rename and replacement WORK
+checkout require separate owner confirmation. Finder registration and
+document icon rendering remain to be verified with the canonical build.
 
 ### CD4078B eight-input NOR/OR gate
 
@@ -358,12 +398,12 @@ See [Phase 4 in the verification history](docs/history/PHASE_HISTORY.md#workbenc
 
 ## 2. Project Structure
 
-- `CMOS4000Simulator.xcodeproj` — Xcode project
-- `CMOS4000SimulatorApp.swift` — Application entry point
+- `ChipSim.xcodeproj` — Xcode project
+- `ChipSimApp.swift` — Application entry point
 - `Interface/` — SwiftUI workbench, component library, symbols, editors, and circuit archives
 - `Netlist/` — KiCad netlist, schematic and symbol parsing
 - `SimulationCore/` — Logic states, nets, pins, engine, shared power validation, and components
-- `CMOS4000SimulatorTests/` — Swift Testing suites, including `AdditionalCounterTests.swift`
+- `ChipSimTests/` — Swift Testing suites, including `AdditionalCounterTests.swift`
 - `SimulationCore/NE555Timing.swift` — Standard NE555 RC topology recognition and exact exponential timing
 - `SimulationCore/Components/AdditionalCounters.swift` — CD4017, CD4026, CD4029, CD4516, and shared CD4518/CD4520 models
 
@@ -722,7 +762,15 @@ The reference schematic is `/Users/mark.adams/Downloads/24_12_hour_clock_project
 
 ## 8. Development Workflow
 
-Before starting work:
+In the RN.3 worktree, open `ChipSim.xcodeproj` and select the shared
+`ChipSim` scheme. For a native command-line build from that worktree:
+
+```bash
+arch -arm64 xcodebuild -project ChipSim.xcodeproj -scheme ChipSim \
+  -configuration Debug -destination 'platform=macOS,arch=arm64' build
+```
+
+For normal development in the primary WORK checkout:
 
 ```bash
 cd ~/Documents/GitHub/CMOS_Hardware_Simulator

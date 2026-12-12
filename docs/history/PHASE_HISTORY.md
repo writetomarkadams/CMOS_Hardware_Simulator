@@ -4210,3 +4210,71 @@ The owner retained the existing switch and rotary encoder artwork and functional
 The existing crystal-driven clock still needs visual compatibility inspection around the relocated CXO-DIP8 terminals, including wire approaches, net labels and oscilloscope probes in Physical DIP. WB.16 Dark mode visibility is the next development phase.
 
 The protected `261209_rotary_clock_1Hz_GM.chipsim` matched SHA-256 `0431fe0bcb59ea3d2bc7196e6955e090445aa232de9f6d8bb17110f3903f3f54`. The 41 inventoried circuit files retained their checksums.
+
+
+## RN.3 — Isolated ChipSim Xcode naming migration
+
+The `rn3/chipsim-naming` worktree started at checkpoint
+`4f62e86f8fe025c481f7e14680ec3c42b7acbe55`. Xcode lists
+`ChipSim.xcodeproj`, the shared `ChipSim` scheme, and the `ChipSim` and
+`ChipSimTests` targets. The app entry point is `ChipSimApp.swift`,
+the test sources are in `ChipSimTests/`, and 73 test source files
+now import the `ChipSim` module.
+
+The ARM64 Debug build and universal Release build passed using fresh
+DerivedData. The Release executable includes ARM64 and x86_64.
+Four focused hosted tests passed across application appearance and opening
+native and legacy circuit files. The app bundle and executable are
+`ChipSim.app` and `ChipSim`, and the hosted test bundle is
+`ChipSimTests.xctest`. Both build configurations resolve the test host
+and bundle loader to the renamed app executable. Generated metadata kept
+the app and test bundle identifiers and the existing document declarations.
+
+The primary WORK pending files and RN.2 recovery backup were verified
+intact. All 41 circuit files and five acceptance demonstrations matched the
+RN.2 checksums, including the owner-confirmed NE555 physical LED revision
+and the protected Golden Master. RN.4 will validate the pending-work
+mapping and broader functionality. The GitHub and primary checkout rename
+is planned for RN.5, followed by the HOME migration in RN.6.
+
+
+## RN.4 — Functional and pending-work migration validation
+
+The RN.3 source inventory matched the naming-only transformations. Fourteen
+focused native ARM64 Debug hosted tests passed. The disposable Golden Master
+covered 1 Hz timing, seconds-to-minutes carry, RUN/SET, encoder adjustment,
+both hour ranges and oscilloscope acquisition. Check Circuit reported no
+issues. Short checks of the disposable NE555 and MOSFET demonstrations
+verified timer output transitions and LED switching.
+
+The separate combined checkout compiled with five modified tracked and nine
+untracked pending paths restored, including the renamed test paths and
+imports. WORK, the recovery backup and all 46 original archive and demo
+checksums were preserved. ChipSim retained the recorded preferences. Native
+Save As and reopen preserved the full circuit JSON.
+
+Finder reported ChipSim Workbench as the document kind and retained the
+legacy simulator as default. Explicit targeting opened the disposable circuit
+in the RN.3 build. Default Finder routing, the Dock label and continuity of
+pre-existing recent documents remain owner acceptance checks. RN.5 awaits
+approval.
+
+
+## RN.4B — Document icon correction
+
+The original document ICNS was backed up outside the repository. Its
+SHA-256 is `9206e6d130d1b8e5f1b81985aeedda0981bca553af0b05c23d474f6b7155ce86`.
+The replacement SHA-256 is
+`09beba8768203554e20bce715d8ec3814d45cceec7663c4632445061cfd85bc1`.
+The same ten PNG representations were normalized with sips and packaged
+with Apple's iconutil. Re-extraction rendered 16 and 32 pixels without
+noise. The encoder used native ARGB chunks for those two 1× slots. All
+alpha and opaque RGB values matched. The other eight decoded images
+matched exactly, and the small ARGB slots differ at translucent edges.
+
+The ARM64 Debug build included the replacement and preserved the document
+UTI, extension and icon declarations. NSWorkspace and Finder Get Info
+continued to use the legacy default on WORK, including its noisy small icon.
+The rebuilt ChipSim opened a disposable document by explicit app path.
+The RN.4A registration inventory was retained for RN.5. All 46 circuit and
+demo checksums matched the RN.2 baseline.

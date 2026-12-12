@@ -1,4 +1,4 @@
-# AGENTS.md — CMOS Hardware Simulator
+# AGENTS.md — ChipSim
 
 ## Project location
 
@@ -6,7 +6,13 @@ The canonical project directory is:
 
 `/Users/mark.adams/Documents/GitHub/CMOS_Hardware_Simulator`
 
-This is a macOS SwiftUI application developed using Xcode.
+Open `ChipSim.xcodeproj` with the shared `ChipSim` scheme in the RN.3
+migration worktree. The entry point is `ChipSimApp.swift` and the hosted
+tests are in `ChipSimTests/`.
+
+RN.5 is planned for the GitHub repository and primary WORK checkout rename.
+RN.6 is planned for the HOME checkout migration. The canonical path above
+continues to identify the primary WORK checkout until RN.5.
 
 Do not modify the previous CMOS4000Simulator project location.
 
